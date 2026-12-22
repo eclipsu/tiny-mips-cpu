@@ -8,6 +8,8 @@ import createModule, {
   type MulState as RawMulState,
   type DivState as RawDivState,
   type HiLo as RawHiLo,
+  type PipeTrace as RawPipeTrace,
+  type PipeSlot as RawPipeSlot,
   type MainModule,
 } from "../wasm/mipscore.mjs";
 
@@ -121,6 +123,57 @@ export interface HiLo {
 
 export type MulDivOp = "mult" | "multu" | "div" | "divu";
 
+/** mips::CycleTrace::Slot: the instruction one stage held during a cycle. */
+export interface PipeSlot {
+  /** false: the stage held a bubble. */
+  valid: boolean;
+  pc: number;
+  word: number;
+}
+
+/** mips::CycleTrace from PipelineCpu::clock() (see src/pipeline.hpp). `error` is set if clock() threw. */
+export interface PipeTrace {
+  cycle: number;
+  if_stage: PipeSlot;
+  id_stage: PipeSlot;
+  ex_stage: PipeSlot;
+  mem_stage: PipeSlot;
+  wb_stage: PipeSlot;
+  /** This cycle ID held its instruction (load-use) and a bubble went into EX. */
+  stall: boolean;
+  /** This cycle EX found a taken branch or a jump; the instructions in IF and ID are thrown away. */
+  flush: boolean;
+  /** PC after the clock edge. */
+  next_pc: number;
+  /** Register values ID read this cycle. */
+  id_rs: number;
+  id_rt: number;
+  /** What EX produced this cycle (ALU result, or HI / LO / PC+4 for mfhi / mflo / jal). */
+  ex_result: number;
+  /** MEM this cycle: the address, the value sw stored, the value lw loaded. */
+  mem_addr: number;
+  mem_wdata: number;
+  mem_rdata: number;
+  /** WB this cycle: whether it wrote a register, which one, and the value. */
+  wb_write: boolean;
+  wb_dest: number;
+  wb_value: number;
+  error: string;
+}
+
+/** A mips::PipelineCpu living in WebAssembly. Call dispose() when done with it. */
+export interface PipeMachine {
+  readonly memSize: number;
+  pc(): number;
+  reg(r: number): number;
+  hi(): number;
+  lo(): number;
+  readWord(addr: number): number;
+  writeWord(addr: number, value: number): boolean;
+  clock(): PipeTrace;
+  dispose(): void;
+}
+
 export interface Core {
   decode(word: number): DecodedWord;
   /** Conventional register name, e.g. "$t0" for 8. */
@@ -128,6 +181,7 @@ export interface Core {
   /** mips::control_for() for the decoded word. */
   control(word: number): Control;
   newMachine(memBytes: number): Machine;
+  newPipeline(memBytes: number): PipeMachine;
   /** refined_mul_init / refined_mul_step (src/multiplier.cpp). */
   mulInit(multiplicand: number, multiplier: number, nbits: number): MulState;
   mulStep(s: MulState, nbits: number): MulState;
@@ -186,6 +240,48 @@ function wrap(m: MainModule): Core {
         dispose: () => cpu.delete(),
       };
     },
+    newPipeline(memBytes) {
+      const cpu = new m.PipeMachine(memBytes);
+      return {
+        memSize: cpu.memSize(),
+        pc: () => cpu.pc() >>> 0,
+        reg: (r) => cpu.reg(r) >>> 0,
+        hi: () => cpu.hi() >>> 0,
+        lo: () => cpu.lo() >>> 0,
+        readWord: (a) => cpu.readWord(a >>> 0) >>> 0,
+        writeWord: (a, v) => cpu.writeWord(a >>> 0, v >>> 0),
+        clock: () => fixPipeTrace(cpu.clock()),
+        dispose: () => cpu.delete(),
+      };
+    },
+  };
+}
+
+function fixSlot(s: RawPipeSlot): PipeSlot {
+  return { valid: s.valid, pc: s.pc >>> 0, word: s.word >>> 0 };
+}
+
+function fixPipeTrace(t: RawPipeTrace): PipeTrace {
+  return {
+    cycle: t.cycle,
+    if_stage: fixSlot(t.if_stage),
+    id_stage: fixSlot(t.id_stage),
+    ex_stage: fixSlot(t.ex_stage),
+    mem_stage: fixSlot(t.mem_stage),
+    wb_stage: fixSlot(t.wb_stage),
+    stall: t.stall,
+    flush: t.flush,
+    next_pc: t.next_pc >>> 0,
+    id_rs: t.id_rs >>> 0,
+    id_rt: t.id_rt >>> 0,
+    ex_result: t.ex_result >>> 0,
+    mem_addr: t.mem_addr >>> 0,
+    mem_wdata: t.mem_wdata >>> 0,
+    mem_rdata: t.mem_rdata >>> 0,
+    wb_write: t.wb_write,
+    wb_dest: t.wb_dest,
+    wb_value: t.wb_value >>> 0,
+    error: String(t.error),
   };
 }
 

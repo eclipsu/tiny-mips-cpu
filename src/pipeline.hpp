@@ -65,8 +65,10 @@ struct CycleTrace {
     // Which instruction was in each stage during this cycle.
     Slot if_stage, id_stage, ex_stage, mem_stage, wb_stage;
 
-    // TODO (milestone 2): stall, forward_a / forward_b sources.
-    // TODO (milestone 3): flush.
+    bool stall = false;  // this cycle: ID held its instruction because of a lw (load-use)
+    bool flush = false;  // this cycle: EX found a taken branch or a jump
+
+    // TODO (milestone 2): forward_a / forward_b sources.
 };
 
 // 5-stage pipelined MIPS CPU. Each call to clock() advances every stage by one cycle.

@@ -1,0 +1,431 @@
+/* Pipeline page. Same lecture-figure look as the datapath page: white page, black outlines,
+   block fills from tokens.css, Arial labels, Courier values. */
+
+:root {
+  --stall: #b02ab4; /* same as the rt field colour */
+  --flush: var(--danger);
+}
+
+/* ---------- Toolbar ---------- */
+
+.controls {
+  display: flex;
+  gap: 6px;
+}
+
+.controls button,
+.editor button {
+  height: 30px;
+  min-width: 64px;
+  padding: 0 12px;
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  background: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.controls button.primary {
+  background: var(--ink);
+  color: #fff;
+}
+
+.controls button[aria-pressed="true"] {
+  background: var(--fill-output);
+}
+
+.controls button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ---------- Layout: program + registers | pipeline ---------- */
+
+.pp {
+  display: grid;
+  grid-template-columns: clamp(340px, 26vw, 430px) minmax(0, 1fr);
+  gap: 14px;
+  padding: 12px 14px 32px;
+}
+
+@media (max-width: 1000px) {
+  .pp {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pp-main {
+    order: -1;
+  }
+}
+
+.pp-side,
+.pp-main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.panel {
+  min-width: 0;
+  border: 1px solid var(--ink);
+}
+
+.panel h2 {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--ink);
+  background: var(--fill-register);
+  font-size: 15px;
+}
+
+.status {
+  min-height: 1.4em;
+  margin: 0;
+  font-family: var(--font-code);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.status .muted {
+  color: var(--ink-soft);
+  font-family: var(--font-label);
+  font-weight: 400;
+}
+
+.notice {
+  margin: 0;
+  color: var(--danger);
+  font-family: var(--font-code);
+  font-size: 14px;
+}
+
+/* ---------- This cycle: one box per stage ---------- */
+
+.stages {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.st {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px 12px;
+  border: 2px solid var(--ink);
+  background: var(--fill-unit);
+}
+
+.st + .st {
+  border-left-width: 0;
+}
+
+/* Pipeline register between two stages */
+.st + .st::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: -5px;
+  width: 8px;
+  border: 1.5px solid var(--ink);
+  background: var(--fill-register);
+}
+
+.st-name {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.st-asm {
+  overflow: hidden;
+  font-family: var(--font-code);
+  font-size: 15px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-pc {
+  color: var(--ink-soft);
+  font-family: var(--font-code);
+  font-size: 13px;
+}
+
+.st.bubble {
+  background: #fff;
+}
+
+.st.bubble .st-asm {
+  color: var(--ink-soft);
+  font-weight: 400;
+  font-style: italic;
+}
+
+.st.past-end {
+  background: #f4f4f4;
+}
+
+.st.past-end .st-asm {
+  color: var(--ink-soft);
+}
+
+.badge {
+  align-self: flex-start;
+  padding: 1px 6px;
+  border: 1.5px solid currentColor;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.b-stall {
+  color: var(--stall);
+}
+
+.b-flush {
+  color: var(--flush);
+}
+
+@media (max-width: 640px) {
+  .stages {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .st + .st {
+    border-left-width: 2px;
+    border-top-width: 0;
+  }
+  .st + .st::before {
+    display: none;
+  }
+}
+
+/* ---------- Pipeline diagram (instructions × cycles) ---------- */
+
+.legend {
+  display: flex;
+  gap: 10px;
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.key {
+  padding: 0 6px;
+  border: 1.5px solid currentColor;
+}
+
+.k-stall {
+  color: var(--stall);
+}
+
+.k-flush {
+  color: var(--flush);
+  text-decoration: line-through;
+}
+
+.chart-scroll {
+  overflow-x: auto;
+}
+
+.chart {
+  border-collapse: collapse;
+  font-family: var(--font-code);
+  font-size: 13px;
+}
+
+.chart th,
+.chart td {
+  min-width: 3.6em;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--bar-edge);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.chart thead th {
+  background: #fff;
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.chart th.c-inst {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 15em;
+  background: #fff;
+  font-weight: 700;
+  text-align: left;
+}
+
+.chart .c-pc {
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.chart td {
+  font-weight: 700;
+}
+
+.chart td.s-if,
+.chart td.s-id,
+.chart td.s-ex,
+.chart td.s-mem,
+.chart td.s-wb {
+  background: var(--fill-unit);
+}
+
+.chart td.s-wb {
+  background: var(--fill-register);
+}
+
+.chart td.stalled {
+  background: #fff;
+  color: var(--stall);
+  outline: 2px solid var(--stall);
+  outline-offset: -3px;
+}
+
+.chart td.x {
+  color: var(--flush);
+  font-size: 16px;
+}
+
+.chart tr.flushed th.c-inst {
+  color: var(--flush);
+  text-decoration: line-through;
+}
+
+.chart tr.flushed td[class*="s-"] {
+  background: #fdf0f0;
+  color: var(--flush);
+}
+
+.chart thead th.now {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.chart td.now {
+  box-shadow: inset 0 0 0 9999px rgb(255 243 176 / 0.45);
+}
+
+/* ---------- Instruction memory listing ---------- */
+
+.listing {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  font-family: var(--font-code);
+  font-size: 14px;
+}
+
+.listing li {
+  display: grid;
+  grid-template-columns: 4.6em 4.2ch 7.6em minmax(0, 1fr);
+  gap: 8px;
+  padding: 2px 10px;
+  white-space: nowrap;
+}
+
+.listing .mark {
+  color: var(--ink-soft);
+  font-family: var(--font-label);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.listing .a {
+  color: var(--ink-soft);
+}
+
+.listing .asm {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 700;
+}
+
+.listing li.active {
+  background: var(--fill-output);
+}
+
+.listing li.active .mark {
+  color: var(--ink);
+}
+
+.editor {
+  border-top: 1px solid var(--bar-edge);
+  padding: 6px 10px 10px;
+}
+
+.editor summary {
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.editor textarea {
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px;
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  font-family: var(--font-code);
+  font-size: 13px;
+}
+
+.editor .hint {
+  margin: 4px 0 8px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.editor-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.editor .error {
+  color: var(--danger);
+  font-size: 13px;
+}
+
+/* ---------- Registers ---------- */
+
+.regs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 4px 0;
+}
+
+.reg {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 10px;
+  font-family: var(--font-code);
+  font-size: 14px;
+}
+
+.reg .n {
+  flex: 0 0 4.2ch;
+  color: var(--ink-soft);
+}
+
+.reg .v {
+  font-weight: 700;
+}
+
+.reg.changed {
+  background: var(--fill-output);
+}

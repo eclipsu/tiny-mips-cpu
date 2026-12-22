@@ -183,7 +183,7 @@ npm install
 npm run dev           # builds the WASM module, then starts Vite on localhost
 ```
 
-Open `/index.html` for the datapath (the default page), `/muldiv.html` for the multiplier and divider, and `/decoder.html` for the decoder.
+Open `/index.html` for the pipelined datapath (the default page), `/single.html` for the single-cycle one, `/chart.html` for the pipeline chart (instructions × cycles), `/muldiv.html` for the multiplier and divider, and `/decoder.html` for the decoder.
 
 `web/scripts/build-wasm.sh` compiles the core (`src/alu.cpp`, `control.cpp`, `cpu.cpp`,
 `decode.cpp`, `divider.cpp`, `memory.cpp`, `multiplier.cpp`, `regfile.cpp`) and `wasm/bindings.cpp` into

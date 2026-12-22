@@ -94,6 +94,28 @@ select {
   font-size: 13px;
 }
 
+.mode-toggle {
+  display: flex;
+  border: 1px solid var(--ink);
+}
+
+.mode-toggle a {
+  padding: 3px 10px;
+  color: var(--ink);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.mode-toggle a + a {
+  border-left: 1px solid var(--ink);
+}
+
+.mode-toggle a[aria-current="page"] {
+  background: var(--ink);
+  color: #fff;
+  font-weight: 700;
+}
+
 .nav {
   display: flex;
   gap: 16px;

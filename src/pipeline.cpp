@@ -64,6 +64,11 @@ CycleTrace PipelineCpu::clock() {
         next_if_id = fetch();
     }
 
+    // Report what the hazard hardware did (for the UI). A flush wins over a stall,
+    // same as the if/else above.
+    trace.flush = redirect_;
+    trace.stall = stall && !redirect_;
+
     // Clock edge.
     if_id_ = next_if_id;
     id_ex_ = next_id_ex;
