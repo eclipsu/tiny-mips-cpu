@@ -154,6 +154,20 @@ int main() {
             check("cycle 3: lw moved on to MEM", c3.mem_stage.pc, 0u);
         });
 
+        section("9. Forwarding from mfhi / mflo, right after mult", [] {
+            // mfhi and mflo read HI/LO in EX, so their result can be forwarded like an ALU result.
+            constexpr std::uint8_t kFunctMult = 0x18, kFunctMfhi = 0x10, kFunctMflo = 0x12;
+            constexpr std::uint8_t kS0 = 16;
+            matches_reference({
+                enc_i(kOpAddi, kZero, kT0, -3),           // addi $t0, $zero, -3
+                enc_i(kOpAddi, kZero, kT1, 7),            // addi $t1, $zero, 7
+                enc_r(kFunctMult, kT0, kT1, 0),           // mult $t0, $t1      HI:LO = -21
+                enc_r(kFunctMflo, 0, 0, kT2),             // mflo $t2
+                enc_r(kFunctMfhi, 0, 0, kT3),             // mfhi $t3
+                enc_r(kFunctAdd, kT2, kT3, kS0),          // add  $s0, $t2, $t3  (both forwarded)
+            });
+        });
+
         // TODO: shifts, lui, ori/andi (zero-extend), slt, mult/div + mfhi/mflo.
         // TODO: a bubble writes nothing (a bubble in WB must not touch $zero..$ra).
     });

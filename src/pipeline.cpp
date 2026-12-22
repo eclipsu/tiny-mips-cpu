@@ -141,6 +141,9 @@ ExMem PipelineCpu::execute(const IdEx& in) {
 
     AluResult result = alu(in.ctrl.alu_op, a, b);
     out.result = {result.value, result.zero};
+    if (in.ctrl.from_hi) out.result.value = hi_;
+    if (in.ctrl.from_lo) out.result.value = lo_;
+    if (in.ctrl.link)    out.result.value = in.pc + 4;
 
     if(in.ctrl.hilo_write) {
         switch(in.inst.op) {
