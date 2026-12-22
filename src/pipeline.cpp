@@ -17,6 +17,11 @@ bool does_zero_extend(Op op) {
     return op == Op::Andi || op == Op::Ori || op == Op::Lui; 
 }
 
+std::uint8_t dest_reg(const Instruction& inst, const ControlSignals& ctrl) {
+    if (ctrl.link) return 31;
+    return static_cast<std::uint8_t>(ctrl.reg_dst ? inst.rd : inst.rt);
+}
+
 PipelineCpu::PipelineCpu(std::uint32_t mem_bytes) : mem_(mem_bytes) {}
 
 void PipelineCpu::load_program(std::uint32_t base, const std::vector<std::uint32_t>& words) {
@@ -35,11 +40,26 @@ CycleTrace PipelineCpu::clock() {
     trace.mem_stage = {ex_mem_.valid, ex_mem_.pc, ex_mem_.inst.raw};
     trace.wb_stage = {mem_wb_.valid, mem_wb_.pc, mem_wb_.inst.raw};
 
+    bool stall = false;
+    if (id_ex_.valid && id_ex_.ctrl.mem_read && if_id_.valid) {
+        Instruction next = decode(if_id_.word);
+        std::uint8_t lw_dest = id_ex_.inst.rt;
+        if (lw_dest != 0 && (next.rs == lw_dest || next.rt == lw_dest)) {
+            stall = true;
+        }
+    }
+
     write_back(mem_wb_);
     MemWb next_mem_wb = memory_stage(ex_mem_);
     ExMem next_ex_mem = execute(id_ex_);
-    IdEx next_id_ex = decode_stage(if_id_);
-    IfId next_if_id = fetch();
+    IdEx next_id_ex;
+    IfId next_if_id;
+    if (stall) {
+        next_if_id = if_id_;
+    } else {
+        next_id_ex = decode_stage(if_id_);
+        next_if_id = fetch();
+    }
 
     // Clock edge.
     if_id_ = next_if_id;
@@ -87,15 +107,31 @@ ExMem PipelineCpu::execute(const IdEx& in) {
     if (!in.valid) return out;
 
 
-    std::uint32_t a = in.rs_value;
-    std::uint32_t b = in.rt_value;
+    auto forward = [&](std::uint8_t reg, std::uint32_t value) {
+        if (reg == 0) return value;
+        if (ex_mem_.valid && ex_mem_.ctrl.reg_write &&
+            dest_reg(ex_mem_.inst, ex_mem_.ctrl) == reg) {
+            return ex_mem_.result.value;
+        }
+        if (mem_wb_.valid && mem_wb_.ctrl.reg_write &&
+            dest_reg(mem_wb_.inst, mem_wb_.ctrl) == reg) {
+            return mem_wb_.ctrl.mem_to_reg ? mem_wb_.mem_data : mem_wb_.result.value;
+        }
+        return value;
+    };
+
+    std::uint32_t rs_value = forward(in.inst.rs, in.rs_value);
+    std::uint32_t rt_value = forward(in.inst.rt, in.rt_value);
+
+    std::uint32_t a = rs_value;
+    std::uint32_t b = rt_value;
 
     if (in.ctrl.alu_src) {
         b = does_zero_extend(in.inst.op) ? in.inst.imm_zext : in.inst.imm_sext;
     }
 
     if (is_shift(in.inst.op)) {
-        a = in.rt_value;
+        a = rt_value;
         b = in.inst.shamt;
     }
 
@@ -109,25 +145,25 @@ ExMem PipelineCpu::execute(const IdEx& in) {
     if(in.ctrl.hilo_write) {
         switch(in.inst.op) {
             case (Op::Mult): {
-                auto r = mult(in.rs_value, in.rt_value);
+                auto r = mult(rs_value, rt_value);
                 hi_ = r.hi;
                 lo_ = r.lo;
                 break;
             }
             case Op::Multu: {
-                auto r = multu(in.rs_value, in.rt_value);
+                auto r = multu(rs_value, rt_value);
                 hi_ = r.hi;
                 lo_ = r.lo;
                 break;
             }
             case Op::Div: {
-                auto r = div(in.rs_value, in.rt_value);
+                auto r = div(rs_value, rt_value);
                 hi_ = r.hi;
                 lo_ = r.lo;
                 break;
             }
             case Op::Divu: {
-                auto r = divu(in.rs_value, in.rt_value);
+                auto r = divu(rs_value, rt_value);
                 hi_ = r.hi;
                 lo_ = r.lo;
                 break;
@@ -140,7 +176,7 @@ ExMem PipelineCpu::execute(const IdEx& in) {
 
     out.valid = true;
     out.pc = in.pc;
-    out.rt_value = in.rt_value;
+    out.rt_value = rt_value;
     out.ctrl = in.ctrl;
     out.inst = in.inst;
 

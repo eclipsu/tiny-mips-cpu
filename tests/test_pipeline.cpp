@@ -22,17 +22,19 @@ constexpr std::uint8_t kFunctAdd = 0x20;
 constexpr std::uint32_t kNop = 0;  // sll $zero, $zero, 0
 
 // Runs a straight-line program (no branches or jumps) on both CPUs: Cpu for one step per
-// instruction, PipelineCpu for one cycle per instruction plus 4 to drain the pipeline.
+// instruction, PipelineCpu for one cycle per instruction plus 4 to drain the pipeline, plus
+// `stalls` extra cycles for each bubble the hazard unit inserts.
 // Then checks that every register, and each address in `addrs`, is the same.
 static void matches_reference(const std::vector<std::uint32_t>& program,
-                              const std::vector<std::uint32_t>& addrs = {}) {
+                              const std::vector<std::uint32_t>& addrs = {},
+                              std::size_t stalls = 0) {
     Cpu ref(1024);
     PipelineCpu pipe(1024);
     ref.load_program(0, program);
     pipe.load_program(0, program);
 
     for (std::size_t i = 0; i < program.size(); ++i) ref.step();
-    for (std::size_t i = 0; i < program.size() + 4; ++i) pipe.clock();
+    for (std::size_t i = 0; i < program.size() + 4 + stalls; ++i) pipe.clock();
 
     for (std::uint8_t r = 1; r < 32; ++r) {
         check("$" + std::to_string(r) + " matches Cpu", pipe.regs().read(r), ref.regs().read(r));
@@ -100,6 +102,56 @@ int main() {
                 enc_i(kOpSw, kZero, kT2, 0x100),  // sw   $t2, 0x100($zero)
                 enc_i(kOpLw, kZero, kT3, 0x100),  // lw   $t3, 0x100($zero)
             }, {0x100});
+        });
+
+        section("5. Forwarding: add right after addi, no nops", [] {
+            // Milestone 2. Without forwarding, add reads $t0 and $t1 in ID before the
+            // addi instructions have written them in WB.
+            matches_reference({
+                enc_i(kOpAddi, kZero, kT0, 5),    // addi $t0, $zero, 5
+                enc_i(kOpAddi, kZero, kT1, 7),    // addi $t1, $zero, 7
+                enc_r(kFunctAdd, kT0, kT1, kT2),  // add  $t2, $t0, $t1
+            });
+        });
+
+        section("6. Forwarding: sw stores a value computed right before it", [] {
+            // sw reads $t2 as its store data (rt), not as an ALU input. The forwarded
+            // value must reach MEM too, not only the ALU.
+            matches_reference({
+                enc_i(kOpAddi, kZero, kT0, 5),    // addi $t0, $zero, 5
+                enc_i(kOpAddi, kZero, kT1, 7),    // addi $t1, $zero, 7
+                enc_r(kFunctAdd, kT0, kT1, kT2),  // add  $t2, $t0, $t1
+                enc_i(kOpSw, kZero, kT2, 0x100),  // sw   $t2, 0x100($zero)
+            }, {0x100});
+        });
+
+        section("7. Load-use: add right after lw stalls one cycle", [] {
+            // lw has its data only at the end of MEM, too late to forward into add's EX in
+            // the same cycle. The hazard unit holds add in ID for one cycle (1 stall), then
+            // forwards lw's data from MEM/WB.
+            matches_reference({
+                enc_i(kOpAddi, kZero, kT2, 12),   // addi $t2, $zero, 12
+                enc_i(kOpSw, kZero, kT2, 0x100),  // sw   $t2, 0x100($zero)
+                enc_i(kOpLw, kZero, kT0, 0x100),  // lw   $t0, 0x100($zero)
+                enc_r(kFunctAdd, kT0, kT0, kT1),  // add  $t1, $t0, $t0   (needs the stall)
+            }, {0x100}, /*stalls=*/1);
+        });
+
+        section("8. Load-use stall: add waits in ID, a bubble goes into EX", [] {
+            PipelineCpu cpu(1024);
+            cpu.load_program(0, {
+                enc_i(kOpLw, kZero, kT0, 0x100),  // 0x0: lw  $t0, 0x100($zero)
+                enc_r(kFunctAdd, kT0, kT0, kT1),  // 0x4: add $t1, $t0, $t0
+                kNop, kNop, kNop, kNop,
+            });
+            cpu.clock();                    // cycle 0: lw in IF
+            cpu.clock();                    // cycle 1: lw in ID, add in IF
+            CycleTrace c2 = cpu.clock();    // cycle 2: lw in EX, add in ID -> stall
+            check("cycle 2: add is in ID", c2.id_stage.pc, 4u);
+            CycleTrace c3 = cpu.clock();    // cycle 3: add still in ID, bubble in EX
+            check("cycle 3: add is still in ID", c3.id_stage.pc, 4u);
+            check("cycle 3: EX holds a bubble", c3.ex_stage.valid, false);
+            check("cycle 3: lw moved on to MEM", c3.mem_stage.pc, 0u);
         });
 
         // TODO: shifts, lui, ori/andi (zero-extend), slt, mult/div + mfhi/mflo.
