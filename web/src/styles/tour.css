@@ -1,0 +1,117 @@
+/* Guided tour: dimmed page, an outline around one element, and a plain card explaining it.
+   Same look as the rest of the site: black outlines, no rounded corners, Arial text. */
+
+/* "Tour" sits with the page links, and looks like one */
+.tour-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--f-rs);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.tour-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}
+
+.tour-shade.full {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.tour-ring {
+  position: fixed;
+  z-index: 1001;
+  border: 2px solid #fff;
+  outline: 2px solid var(--ink);
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.45);
+  pointer-events: none;
+  transition: left 0.2s, top 0.2s, width 0.2s, height 0.2s;
+}
+
+.tour-card {
+  position: fixed;
+  z-index: 1002;
+  width: min(360px, calc(100vw - 16px));
+  padding: 14px 16px 12px;
+  border: 2px solid var(--ink);
+  background: #fff;
+  color: var(--ink);
+}
+
+.tour-card.center {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+/* Phones: a sheet along the bottom edge, so the outlined element stays visible above it. */
+.tour-card.sheet {
+  left: 8px !important;
+  right: 8px;
+  top: auto !important;
+  bottom: 8px;
+  width: auto;
+  transform: none;
+}
+
+.tour-count {
+  margin: 0 0 4px;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.tour-title {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+
+.tour-body {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.tour-buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.tour-gap {
+  flex: 1;
+}
+
+.tour-buttons button {
+  height: 30px;
+  min-width: 64px;
+  padding: 0 12px;
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  background: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tour-buttons .tour-next {
+  background: var(--ink);
+  color: #fff;
+}
+
+.tour-buttons .tour-skip {
+  border-color: transparent;
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.tour-buttons button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-ring {
+    transition: none;
+  }
+}

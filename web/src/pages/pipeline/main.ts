@@ -7,7 +7,9 @@ import "./pipeline.css";
 
 import { loadCore, type Core, type PipeTrace } from "../../shared/core";
 import { navLinks, showLoadError } from "../../shared/frame";
-import { addr, el, hazardText, renderListing, renderRegs, Session, slotsOf, STAGES, wireControls } from "./session";
+import { setupTour } from "../../shared/tour";
+import { CHART_TOUR } from "../pipedp/tours";
+import { addr, el, hazardText, cycleTimeInput, pipelinePanels, renderListing, renderMem, renderRegs, timeText, Session, slotsOf, STAGES, wireControls } from "./session";
 
 const RUN_MS = 700;
 
@@ -86,6 +88,7 @@ async function main(): Promise<void> {
   const chartScroll = $("chart-scroll");
   const listing = $("listing");
   const regsEl = $("regs");
+  const memEl = $("mem");
 
   let chart: Chart = { rows: [], inStage: [], mismatch: false };
   const session = new Session(
@@ -94,6 +97,9 @@ async function main(): Promise<void> {
     () => (chart = { rows: [], inStage: [], mismatch: false }),
   );
   const asm = (w: number) => session.asm(w);
+  let rerender = () => {};
+  const cycleTime = cycleTimeInput("pipelined", 200, () => rerender());
+  $("programs").closest("label")!.after(cycleTime.el);
 
   function render(): void {
     const t = session.last;
@@ -101,7 +107,9 @@ async function main(): Promise<void> {
     renderStages(t);
     renderChart();
     renderListing(listing, session);
-    renderRegs(regsEl, core, session);
+    const panels = pipelinePanels(core, session);
+    renderRegs(regsEl, core, panels);
+    renderMem(memEl, panels);
   }
 
   function renderStatus(t: PipeTrace | null): void {
@@ -119,6 +127,7 @@ async function main(): Promise<void> {
       return;
     }
     const parts: (string | Node)[] = [el("span", "", `Cycle ${t.cycle}`)];
+    if (!session.finished()) parts.push(el("span", "muted", `  ·  ${timeText(session.traces.length, cycleTime.ps())}`));
     const say = (text: string) => parts.push(el("span", "muted", "  ·  "), text);
     const hz = hazardText(session, t);
     if (hz) say(hz);
@@ -126,7 +135,7 @@ async function main(): Promise<void> {
       const ran = chart.rows.filter((r) => session.inProgram(r.pc) && r.flushedAt === null && [...r.cells.values()].includes(4));
       const lastWb = Math.max(0, ...ran.flatMap((r) => [...r.cells].filter(([, s]) => s === 4).map(([c]) => c)));
       const cycles = lastWb + 1;
-      say(`Finished: ${ran.length} instructions in ${cycles} cycles (CPI ${(cycles / Math.max(1, ran.length)).toFixed(2)}).`);
+      say(`Finished: ${ran.length} instructions, CPI ${(cycles / Math.max(1, ran.length)).toFixed(2)}, ${timeText(cycles, cycleTime.ps())}.`);
     }
     status.replaceChildren(...parts);
   }
@@ -189,7 +198,8 @@ async function main(): Promise<void> {
     chartScroll.scrollLeft = chartScroll.scrollWidth;
   }
 
-  wireControls($, session, render, RUN_MS);
+  rerender = wireControls($, session, render, RUN_MS).render;
+  setupTour("chart", CHART_TOUR, $("toolbar"));
 }
 
 void main();

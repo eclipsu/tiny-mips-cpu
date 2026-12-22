@@ -1,5 +1,16 @@
 @import "./tokens.css";
 
+/* Pages cross-fade into each other instead of flashing white (browsers that support it). */
+@view-transition {
+  navigation: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @view-transition {
+    navigation: none;
+  }
+}
+
 *,
 *::before,
 *::after {
@@ -57,6 +68,23 @@ select {
   font-weight: 700;
 }
 
+/* On the datapath pages the page links and the Pipelined / Single-cycle switch already name the page. */
+.toolbar:has(.mode-toggle) .name {
+  display: none;
+}
+
+.toolbar:has(.mode-toggle) .mode-toggle {
+  margin-right: auto;
+}
+
+.toolbar label select {
+  max-width: 250px;
+}
+
+.toolbar:has(.mode-toggle) {
+  column-gap: 18px;
+}
+
 .toolbar label {
   display: flex;
   align-items: center;
@@ -92,6 +120,13 @@ select {
 .toolbar .error {
   color: var(--danger);
   font-size: 13px;
+}
+
+.cycle-time input {
+  width: 7ch;
+  margin: 0 4px;
+  font-family: var(--font-code);
+  font-weight: 700;
 }
 
 .mode-toggle {
@@ -152,4 +187,65 @@ select {
   color: var(--danger);
   font-family: var(--font-code);
   white-space: pre-wrap;
+}
+
+/* ---------- Phones ---------- */
+
+@media (max-width: 700px) {
+  .toolbar {
+    gap: 8px 14px;
+    padding: 8px 10px;
+  }
+
+  /* The page links already say where you are */
+  .toolbar .name {
+    display: none;
+  }
+
+  .nav {
+    flex: 1 1 100%;
+    gap: 14px;
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
+  }
+
+  .toolbar label {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  /* The program picker gets its own full-width row */
+  .toolbar label:has(select) {
+    flex: 1 1 100%;
+  }
+
+  .toolbar label select {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* Run controls dock to the bottom edge, in reach of a thumb */
+  .toolbar .controls {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 50;
+    justify-content: center;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--bar-edge);
+    background: var(--bar);
+  }
+
+  .toolbar .controls button {
+    flex: 1 1 0;
+    height: 40px;
+    min-width: 0;
+  }
+
+  body:has(.toolbar .controls) {
+    padding-bottom: 64px;
+  }
 }

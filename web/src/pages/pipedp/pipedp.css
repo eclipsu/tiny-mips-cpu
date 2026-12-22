@@ -1,8 +1,10 @@
 /* Pipelined datapath figure. Same lecture-figure look as the single-cycle datapath:
    black outlines, block fills from tokens.css, grey wires that turn black when used. */
 
-.pp-wide {
-  grid-template-columns: clamp(300px, 22vw, 380px) minmax(0, 1fr);
+@media (min-width: 1001px) {
+  .pp-wide {
+    grid-template-columns: clamp(300px, 22vw, 380px) minmax(0, 1fr);
+  }
 }
 
 .fig-scroll {
@@ -265,4 +267,57 @@
 
 @media (prefers-reduced-motion: reduce) {
   .unit { transition: none; }
+}
+
+/* Mult / Div box */
+
+.md-link {
+  cursor: pointer;
+}
+
+.md-link:hover .box {
+  stroke-width: 3;
+}
+
+.hl {
+  fill: var(--ink-soft);
+  font-family: var(--font-code) !important;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.hl.hot {
+  fill: var(--ink);
+}
+
+/* ---------- Single-cycle mode: same figure, no pipeline hardware ---------- */
+
+.divider {
+  display: none;
+  stroke: var(--bar-edge);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 5;
+}
+
+.pipedp.single .divider {
+  display: inline;
+}
+
+.pipedp.single .bar,
+.pipedp.single #u-hazard,
+.pipedp.single #u-fwd,
+.pipedp.single .bus.fwd,
+.pipedp.single .bus[data-id^="hz-"] {
+  display: none;
+}
+
+.stage.ahead .stage-name {
+  fill: #b5b5b5;
+}
+
+/* Phones: the figure keeps its proportions and scrolls sideways */
+@media (max-width: 700px) {
+  .fig-scroll svg {
+    min-width: 860px;
+  }
 }

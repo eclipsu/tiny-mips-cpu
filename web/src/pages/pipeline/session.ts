@@ -41,6 +41,23 @@ export const PROGRAMS: { name: string; source: string }[] = [
 0x00005012  # mflo  $t2
 0x014A5820  # add   $t3, $t2, $t2     mflo's result forwarded`,
   },
+  {
+    name: "logic and shifts",
+    source: `0x3C081234  # lui  $t0, 0x1234
+0x35085678  # ori  $t0, $t0, 0x5678
+0x00084900  # sll  $t1, $t0, 4
+0x01095024  # and  $t2, $t0, $t1
+0x0128582A  # slt  $t3, $t1, $t0
+0x280CFFFF  # slti $t4, $zero, -1`,
+  },
+  {
+    name: "divide: quotient and remainder",
+    source: `0x200CFFF9  # addi  $t4, $zero, -7
+0x200D0002  # addi  $t5, $zero, 2
+0x018D001A  # div   $t4, $t5          LO = -3, HI = -1
+0x00007012  # mflo  $t6
+0x00007810  # mfhi  $t7`,
+  },
 ];
 
 export const MEM_BYTES = 4096;
@@ -177,21 +194,171 @@ export class Session {
   canClock(): boolean {
     return !this.error && this.traces.length < MAX_CYCLES;
   }
+
+  readWord(a: number): number {
+    return this.machine ? this.machine.readWord(a) : 0;
+  }
 }
 
-/** Registers panel: 32 registers, HI and LO; the ones the last cycle changed are marked. */
-export function renderRegs(into: HTMLElement, core: Core, session: Session): void {
-  const now = session.regs();
+/** What the register and memory panels show for one cycle, from either CPU. */
+export interface PanelState {
+  /** $0..$31, HI, LO now, and before the last cycle. */
+  regs: number[];
+  regsBefore: number[];
+  /** Register indexes read / written this cycle (32 = HI, 33 = LO). */
+  read: Set<number>;
+  written: Set<number>;
+  readWord: (a: number) => number;
+  inProgram: (a: number) => boolean;
+  asm: (w: number) => string;
+  /** Word fetched this cycle, and the word lw / sw touched. */
+  fetch: number | null;
+  access: { addr: number; kind: "read" | "write" } | null;
+}
+
+/** Registers rs / rt an instruction really reads (shifts don't read rs, I-type writes rt, ...). */
+export function regsRead(core: Core, word: number): number[] {
+  const d = core.decode(word);
+  const c = core.control(word);
+  const out: number[] = [];
+  if (d.format === "Unknown") return out;
+  const shift = d.mnemonic === "sll" || d.mnemonic === "srl" || d.mnemonic === "sra";
+  if (!(c.jump && !c.jump_reg) && !c.from_hi && !c.from_lo) {
+    if (!shift && d.mnemonic !== "lui") out.push(d.rs);
+    if ((d.format === "R" && !c.jump_reg) || c.branch || c.mem_write) out.push(d.rt);
+  }
+  if (c.from_hi) out.push(32);
+  if (c.from_lo) out.push(33);
+  return out.filter((r) => r !== 0);
+}
+
+/** Panel state for the pipelined CPU: ID reads, WB writes, IF fetches, MEM loads or stores. */
+export function pipelinePanels(core: Core, session: Session): PanelState {
+  const t = session.last;
+  const regs = session.regs();
+  const read = new Set<number>(t && t.id_stage.valid ? regsRead(core, t.id_stage.word) : []);
+  const written = new Set<number>();
+  if (t?.wb_write) written.add(t.wb_dest);
+  if (t && regs[32] !== session.regsBefore[32]) written.add(32);
+  if (t && regs[33] !== session.regsBefore[33]) written.add(33);
+  let access: PanelState["access"] = null;
+  if (t && t.mem_stage.valid) {
+    const c = core.control(t.mem_stage.word);
+    if (c.mem_read || c.mem_write) access = { addr: t.mem_addr, kind: c.mem_write ? "write" : "read" };
+  }
+  return {
+    regs,
+    regsBefore: session.regsBefore,
+    read,
+    written,
+    readWord: (a) => session.readWord(a),
+    inProgram: (a) => session.inProgram(a),
+    asm: (w) => session.asm(w),
+    fetch: t ? t.if_stage.pc : null,
+    access,
+  };
+}
+
+/** Registers panel: 32 registers, HI and LO, marking what this cycle read and wrote. */
+export function renderRegs(into: HTMLElement, core: Core, p: PanelState): void {
   const names = [...Array.from({ length: 32 }, (_, r) => core.registerName(r)), "HI", "LO"];
   into.replaceChildren(
-    ...now.map((v, i) => {
+    ...p.regs.map((v, i) => {
       const cell = el("div", "reg");
-      if (session.traces.length > 0 && v !== session.regsBefore[i]) cell.classList.add("changed");
+      const written = p.written.has(i);
+      const read = !written && p.read.has(i);
+      cell.classList.toggle("written", written);
+      cell.classList.toggle("read", read);
       cell.append(el("span", "n", names[i]!), el("span", "v", hex8(v)));
-      cell.title = `${names[i]} = ${v | 0}`;
+      cell.title = `${names[i]} = ${v | 0}` + (written ? " (written this cycle)" : read ? " (read this cycle)" : "");
       return cell;
     }),
   );
+}
+
+/** How many words the memory panel shows, from address 0 (where programs load). */
+export const MEM_WORDS = 128;
+
+/** Memory panel: words from 0x0, marking the fetched word and the word lw / sw touched. */
+export function renderMem(into: HTMLElement, p: PanelState): void {
+  let accessRow: HTMLElement | null = null;
+  const rows: HTMLElement[] = [];
+  for (let i = 0; i < MEM_WORDS; i++) {
+    const a = i * 4;
+    const v = p.readWord(a);
+    const row = el("div", "mrow");
+    if (p.inProgram(a)) row.classList.add("prog");
+    let title = `${addr(a)}: ${hex8(v)}`;
+    if (p.fetch === a) {
+      row.classList.add("fetch");
+      title += " (fetched this cycle)";
+    }
+    if (p.access && p.access.addr === a) {
+      row.classList.add(p.access.kind === "write" ? "written" : "read");
+      title += p.access.kind === "write" ? " (written by sw)" : " (read by lw)";
+      accessRow = row;
+    }
+    const note = p.inProgram(a) ? p.asm(v) : v === 0 ? "" : dec(v);
+    row.append(el("span", "a", addr(a)), el("span", "h", hex8(v)), el("span", "d", note));
+    row.title = title;
+    rows.push(row);
+  }
+  into.replaceChildren(...rows);
+
+  // Keep the word lw / sw just touched in view, without scrolling the page itself.
+  if (accessRow) {
+    const top = accessRow.offsetTop - into.offsetTop;
+    if (top < into.scrollTop || top > into.scrollTop + into.clientHeight - accessRow.offsetHeight) {
+      into.scrollTop = Math.max(0, top - into.clientHeight / 2);
+    }
+  }
+}
+
+/**
+ * "Cycle time [ ] ps" input for the title band. The value is remembered per CPU, so the
+ * single-cycle and pipelined pages can keep different clocks.
+ */
+export function cycleTimeInput(key: string, defaultPs: number, onChange: () => void): { el: HTMLElement; ps: () => number } {
+  const storeKey = `mips-cycle-ps:${key}`;
+  let saved = defaultPs;
+  try {
+    const n = Number(localStorage.getItem(storeKey));
+    if (n > 0) saved = n;
+  } catch {
+    /* storage blocked */
+  }
+  const label = el("label", "cycle-time");
+  label.title = "Clock period: how long one cycle takes. Used to turn cycles into time.";
+  const input = el("input");
+  input.type = "number";
+  input.min = "1";
+  input.step = "1";
+  input.inputMode = "numeric";
+  input.value = String(saved);
+  input.setAttribute("aria-label", "Cycle time in picoseconds");
+  label.append("Cycle time ", input, " ps");
+  let ps = saved;
+  input.addEventListener("input", () => {
+    const n = Math.round(Number(input.value));
+    const ok = Number.isFinite(n) && n > 0;
+    input.setAttribute("aria-invalid", String(!ok));
+    if (!ok) return;
+    ps = n;
+    try {
+      localStorage.setItem(storeKey, String(n));
+    } catch {
+      /* storage blocked */
+    }
+    onChange();
+  });
+  return { el: label, ps: () => ps };
+}
+
+/** "7 cycles × 200 ps = 1.4 ns" */
+export function timeText(cycles: number, ps: number): string {
+  const total = cycles * ps;
+  const nice = total >= 1e6 ? `${+(total / 1e6).toFixed(3)} µs` : total >= 1000 ? `${+(total / 1000).toFixed(3)} ns` : `${total} ps`;
+  return `${cycles} cycle${cycles === 1 ? "" : "s"} × ${ps} ps = ${nice}`;
 }
 
 /** Instruction memory listing; each line shows which stages hold it this cycle. */

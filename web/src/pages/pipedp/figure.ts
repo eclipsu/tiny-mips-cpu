@@ -16,9 +16,21 @@ export interface StageView {
 }
 
 export interface FigView {
+  /**
+   * pipelined: five instructions, one per stage, with pipeline registers and hazard hardware.
+   * single: one instruction uses every stage in one long cycle; no pipeline registers.
+   */
+  mode: "pipelined" | "single";
+  /** Values on the wires. The single-cycle page builds this from Cpu::step()'s StepTrace. */
   t: PipeTrace;
-  /** IF, ID, EX, MEM, WB; null where the stage holds a bubble. */
+  /** IF, ID, EX, MEM, WB; null where the stage holds a bubble (or, single-cycle, isn't reached yet). */
   st: (StageView | null)[];
+  /** The PC takes the branch / jump target this cycle. */
+  redirect: boolean;
+  /** HI and LO now, and whether this cycle wrote them. */
+  hi: number;
+  lo: number;
+  hiloWritten: boolean;
   asm: (word: number) => string;
   regName: (r: number) => string;
 }
@@ -144,7 +156,7 @@ const BUSES: Bus[] = [
     stage: 0,
     pts: [[262, 180], [262, 122], [20, 122], [20, 320], [30, 320]],
     dots: [[262, 180]],
-    on: (v) => !v.t.flush && !v.t.stall,
+    on: (v) => !v.redirect && !v.t.stall,
     label: { at: [140, 114] },
   },
   { id: "im-ifid", name: "Instruction", stage: 0, pts: [[280, 345], [300, 345]], on: () => true },
@@ -199,9 +211,17 @@ const BUSES: Bus[] = [
     stage: 2,
     kind: "alert",
     pts: [[950, 180], [1010, 180], [1010, 96], [10, 96], [10, 370], [30, 370]],
-    on: (v) => v.t.flush,
+    on: (v) => v.redirect,
     label: { at: [460, 88] },
     tag: { at: [600, 96], value: (v) => addr(v.t.next_pc) },
+  },
+  {
+    id: "md-in",
+    name: "rs, rt → Mult / Div",
+    stage: 2,
+    pts: [[720, 400], [720, 570], [880, 570]],
+    on: (v) => known(EX(v)) && EX(v)!.c.hilo_write,
+    dots: [[720, 400]],
   },
   { id: "idex-a", name: "rs value", stage: 2, pts: [[714, 310], [760, 310]], on: (v) => usesRegA(EX(v)) || (known(EX(v)) && EX(v)!.c.hilo_write) },
   { id: "idex-b", name: "rt value", stage: 2, pts: [[714, 400], [760, 400]], on: (v) => known(EX(v)) && (!usesImm(EX(v)) || SHIFTS.has(EX(v)!.d.mnemonic) || EX(v)!.c.mem_write) },
@@ -221,7 +241,7 @@ const BUSES: Bus[] = [
   { id: "ctl-ex", name: "Control signals", stage: 2, kind: "ctl", pts: [[714, 223], [1040, 223]], on: (v) => known(EX(v)) },
 
   // Forwarding paths back into EX (drawn; lit once CycleTrace reports forwarding)
-  { id: "fw-exmem", name: "Forward from EX/MEM", stage: 3, kind: "fwd", pts: [[1076, 385], [1076, 615], [745, 615], [745, 330], [760, 330]], dots: [[1076, 385], [745, 420]], on: () => false, label: { at: [905, 607] } },
+  { id: "fw-exmem", name: "Forward from EX/MEM", stage: 3, kind: "fwd", pts: [[1076, 385], [1076, 615], [745, 615], [745, 330], [760, 330]], dots: [[1076, 385], [745, 420]], on: () => false, label: { at: [800, 607] } },
   { id: "fw-exmem-b", name: "Forward from EX/MEM", stage: 3, kind: "fwd", pts: [[745, 420], [760, 420]], on: () => false },
   { id: "fw-memwb", name: "Forward from MEM/WB", stage: 4, kind: "fwd", pts: [[730, 760], [730, 350], [760, 350]], dots: [[730, 760], [730, 440]], on: () => false },
   { id: "fw-memwb-b", name: "Forward from MEM/WB", stage: 4, kind: "fwd", pts: [[730, 440], [760, 440]], on: () => false },
@@ -368,6 +388,18 @@ export function createFigure(): Figure {
     text(860, 664, "Forwarding unit", "u-title-s"),
   );
 
+  // Multiply / divide unit with HI and LO (mult, multu, div, divu write them; mfhi, mflo read them).
+  // The whole box links to the Mult / Div page, with this instruction's operands when there is one.
+  const mdLink = s("a", { href: "./muldiv.html", class: "md-link" });
+  mdLink.append(
+    s("title", {}, "Open the Mult / Div page: step this multiply or divide one iteration at a time"),
+    s("rect", { x: 880, y: 532, width: 130, height: 70, class: "box k-alu" }),
+    text(945, 548, "Mult / Div ↗", "u-title-s"),
+    s("text", { x: 890, y: 570, class: "hl", "text-anchor": "start", "data-v": "hi" }),
+    s("text", { x: 890, y: 590, class: "hl", "text-anchor": "start", "data-v": "lo" }),
+  );
+  unit("u-md", mdLink);
+
   // MEM
   unit(
     "u-dm",
@@ -385,6 +417,9 @@ export function createFigure(): Figure {
 
   // Pipeline registers, on top of the wires that cross them
   const bars = s("g", { class: "bars" });
+  BARS.forEach((b) => {
+    bars.append(s("line", { x1: b.x + BAR_W / 2, y1: BAR_TOP - 20, x2: b.x + BAR_W / 2, y2: BAR_BOT, class: "divider" }));
+  });
   BARS.forEach((b, i) => {
     bars.append(
       s(
@@ -416,20 +451,24 @@ export function createFigure(): Figure {
   }
 
   function update(v: FigView | null): void {
+    const single = v?.mode === "single";
+    svg.classList.toggle("single", single);
+
     // Stage headers
     svg.querySelectorAll<SVGGElement>("g.stage").forEach((g, i) => {
       const sv = v ? v.st[i] ?? null : null;
-      g.classList.toggle("bubble", !!v && !sv);
       g.classList.toggle("past-end", !!sv && !sv.inProgram);
       const stalled = !!v && v.t.stall && (i === 0 || i === 1);
       const flushed = !!v && v.t.flush && (i === 0 || i === 1);
       g.classList.toggle("stalled", stalled);
       g.classList.toggle("flushed", flushed);
-      g.querySelector(".stage-asm")!.textContent = !v ? "" : sv ? (sv.d.format === "Unknown" ? "?" : sv.d.disassembly) : "bubble";
+      g.classList.toggle("bubble", !!v && !sv && !single);
+      g.classList.toggle("ahead", !!v && !sv && single);
+      g.querySelector(".stage-asm")!.textContent = !v ? "" : sv ? (sv.d.format === "Unknown" ? "?" : sv.d.disassembly) : single ? "" : "bubble";
       let note = sv ? addr(sv.pc) : "";
       if (stalled) note = "stalled: waits a cycle";
       else if (flushed) note = "wrong path: flushed";
-      else if (v && v.t.flush && i === 2) note = "branch/jump decided here";
+      else if (v && v.redirect && i === 2 && sv) note = single ? "next PC: target" : "branch/jump decided here";
       else if (v && v.t.stall && i === 2) note = "load: data not ready";
       g.querySelector(".stage-note")!.textContent = note;
     });
@@ -492,6 +531,19 @@ export function createFigure(): Figure {
     idle("u-alusrc", usesAlu(ex));
     idle("u-alu", known(ex));
     idle("u-fwd", false);
+    const mdUsed = known(ex) && (ex.c.hilo_write || ex.c.from_hi || ex.c.from_lo);
+    idle("u-md", mdUsed || (!!v && v.hiloWritten));
+    field("hi").textContent = v ? `HI ${hex8(v.hi)}` : "HI";
+    field("lo").textContent = v ? `LO ${hex8(v.lo)}` : "LO";
+    svg.querySelector('[data-v="hi"]')!.classList.toggle("hot", !!v && (v.hiloWritten || (known(ex) && ex.c.from_hi)));
+    svg.querySelector('[data-v="lo"]')!.classList.toggle("hot", !!v && (v.hiloWritten || (known(ex) && ex.c.from_lo)));
+    let mdHref = "./muldiv.html";
+    if (v && known(ex) && ex.c.hilo_write) {
+      const unsigned = ex.d.mnemonic.endsWith("u");
+      const n = (x: number) => (unsigned ? String(x >>> 0) : String(x | 0));
+      mdHref += "?" + new URLSearchParams({ op: ex.d.mnemonic, n: "32", a: n(v.t.id_rs), b: n(v.t.id_rt) });
+    }
+    mdLink.setAttribute("href", mdHref);
     let op = "";
     if (known(ex)) op = ex.c.hilo_write || ex.c.from_hi || ex.c.from_lo ? ex.d.mnemonic : ex.c.jump ? (ex.c.link ? "PC+4" : "") : ex.c.alu_op;
     field("alu-op").textContent = op;

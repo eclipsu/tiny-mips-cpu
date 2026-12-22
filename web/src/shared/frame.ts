@@ -14,8 +14,47 @@ const PAGES: PageLink[] = [
   { id: "probe", label: "Decoder", href: "./decoder.html" },
 ];
 
+/** Every page of the site, including single.html (reached through the mode toggle). */
+const ALL_PAGES = [...PAGES.map((p) => p.href), "./single.html"];
+
+let warmed = false;
+
+/**
+ * Make page switches feel instant without turning the site into a single-page app:
+ * Chrome prerenders a page as soon as the pointer rests on its link (speculation rules), and
+ * every browser prefetches the other pages once this one is idle. The WebAssembly core and the
+ * shared code are the same files on every page, so the HTTP cache serves them after the first load.
+ */
+export function warmOtherPages(): void {
+  if (warmed) return;
+  warmed = true;
+  const here = new URL(location.href);
+  const others = ALL_PAGES.map((h) => new URL(h, here).href).filter((u) => u.split("?")[0] !== here.href.split("?")[0]);
+
+  if (HTMLScriptElement.supports?.("speculationrules")) {
+    const rules = document.createElement("script");
+    rules.type = "speculationrules";
+    rules.textContent = JSON.stringify({
+      prefetch: [{ source: "list", urls: others, eagerness: "immediate" }],
+      prerender: [{ source: "list", urls: others, eagerness: "moderate" }],
+    });
+    document.head.append(rules);
+    return;
+  }
+  const idle = (cb: () => void) => ("requestIdleCallback" in window ? requestIdleCallback(cb) : setTimeout(cb, 1500));
+  idle(() => {
+    for (const u of others) {
+      const link = document.createElement("link");
+      link.rel = "prefetch";
+      link.href = u;
+      document.head.append(link);
+    }
+  });
+}
+
 /** Page links for the title band. Hidden while there is only one page. */
 export function navLinks(current: string): HTMLElement | null {
+  warmOtherPages();
   if (PAGES.length < 2) return null;
   const nav = document.createElement("nav");
   nav.className = "nav";
