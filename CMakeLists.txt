@@ -16,6 +16,7 @@ add_library(mipscore
     src/decode.cpp
     src/control.cpp
     src/cpu.cpp
+    src/pipeline.cpp
 )
 target_include_directories(mipscore PUBLIC src)
 target_compile_options(mipscore PRIVATE -Wall -Wextra -Wpedantic)
@@ -43,6 +44,8 @@ if(MIPS_BUILD_TESTS)
     mips_unit_test(control    src/control.cpp)
     mips_unit_test(cpu        src/memory.cpp src/regfile.cpp src/alu.cpp src/multiplier.cpp src/divider.cpp
                               src/decode.cpp src/control.cpp src/cpu.cpp)
+    mips_unit_test(pipeline   src/memory.cpp src/regfile.cpp src/alu.cpp src/multiplier.cpp src/divider.cpp
+                              src/decode.cpp src/control.cpp src/cpu.cpp src/pipeline.cpp)
 endif()
 
 # Debug tool: print every field decode() returns for one word. `make probe WORD=0x...`

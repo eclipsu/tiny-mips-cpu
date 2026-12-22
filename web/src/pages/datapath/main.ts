@@ -6,7 +6,7 @@ import "../../styles/base.css";
 import "./datapath.css";
 
 import { loadCore, type Core, type Machine, type Trace } from "../../shared/core";
-import { navLinks, showLoadError } from "../../shared/frame";
+import { modeToggle, navLinks, showLoadError } from "../../shared/frame";
 import { createDiagram, PHASES, type Phase, type View } from "./diagram";
 
 // ---------- Programs ----------
@@ -115,6 +115,7 @@ async function main(): Promise<void> {
 
   const nav = navLinks("datapath");
   if (nav) $("toolbar").prepend(nav);
+  $("toolbar").querySelector(".name")!.after(modeToggle("single"));
 
   let core: Core;
   try {

@@ -7,6 +7,7 @@
 #include "decode.hpp"
 #include "divider.hpp"
 #include "multiplier.hpp"
+#include "pipeline.hpp"
 #include "regfile.hpp"
 
 #include <emscripten/bind.h>
@@ -289,6 +290,107 @@ private:
     mips::Cpu cpu_;
 };
 
+// ---------- Pipelined CPU (mips::PipelineCpu) ----------
+
+// mips::CycleTrace::Slot: which instruction a stage held during one cycle.
+struct PipeSlot {
+    bool valid = false;  // false: bubble
+    std::uint32_t pc = 0;
+    std::uint32_t word = 0;
+};
+
+// Flat copy of mips::CycleTrace. `error` is set when clock() threw.
+struct PipeTrace {
+    double cycle = 0;  // uint64 in C++; a JS number holds it exactly far past any real run
+    PipeSlot if_stage, id_stage, ex_stage, mem_stage, wb_stage;
+    bool stall = false;
+    bool flush = false;
+
+    // Values each stage read or produced this cycle, taken from the pipeline registers
+    // just before and just after the clock edge (so the figure can label its wires).
+    std::uint32_t next_pc = 0;    // PC after the edge
+    std::uint32_t id_rs = 0;      // ID read rs (ID/EX after the edge)
+    std::uint32_t id_rt = 0;      // ID read rt
+    std::uint32_t ex_result = 0;  // EX output (EX/MEM after the edge)
+    std::uint32_t mem_addr = 0;   // MEM address (EX/MEM before the edge)
+    std::uint32_t mem_wdata = 0;  // sw: the value stored
+    std::uint32_t mem_rdata = 0;  // lw: the value loaded (MEM/WB after the edge)
+    bool wb_write = false;        // WB wrote a register (MEM/WB before the edge)
+    std::uint32_t wb_dest = 0;
+    std::uint32_t wb_value = 0;
+    std::string error;
+};
+
+PipeSlot to_slot(const mips::CycleTrace::Slot& s) { return {s.valid, s.pc, s.word}; }
+
+// A whole pipelined CPU the page can load and clock.
+class PipeMachine {
+public:
+    explicit PipeMachine(std::uint32_t mem_bytes) : cpu_(mem_bytes) {}
+
+    std::uint32_t memSize() const { return cpu_.memory().size(); }
+    std::uint32_t pc() const { return cpu_.pc(); }
+
+    std::uint32_t reg(std::uint32_t r) const {
+        return r < mips::RegisterFile::kCount ? cpu_.regs().read(static_cast<std::uint8_t>(r)) : 0;
+    }
+    std::uint32_t hi() const { return cpu_.hi(); }
+    std::uint32_t lo() const { return cpu_.lo(); }
+
+    std::uint32_t readWord(std::uint32_t addr) const {
+        try {
+            return cpu_.memory().read32(addr);
+        } catch (const std::exception&) {
+            return 0;
+        }
+    }
+    bool writeWord(std::uint32_t addr, std::uint32_t v) {
+        try {
+            cpu_.memory().write32(addr, v);
+            return true;
+        } catch (const std::exception&) {
+            return false;
+        }
+    }
+
+    PipeTrace clock() {
+        PipeTrace out;
+        try {
+            const mips::ExMem ex_mem_before = cpu_.ex_mem();
+            const mips::MemWb mem_wb_before = cpu_.mem_wb();
+            const mips::CycleTrace t = cpu_.clock();
+            out.cycle = static_cast<double>(t.cycle);
+            out.if_stage = to_slot(t.if_stage);
+            out.id_stage = to_slot(t.id_stage);
+            out.ex_stage = to_slot(t.ex_stage);
+            out.mem_stage = to_slot(t.mem_stage);
+            out.wb_stage = to_slot(t.wb_stage);
+            out.stall = t.stall;
+            out.flush = t.flush;
+
+            out.next_pc = cpu_.pc();
+            out.id_rs = cpu_.id_ex().rs_value;
+            out.id_rt = cpu_.id_ex().rt_value;
+            out.ex_result = cpu_.ex_mem().result.value;
+            out.mem_addr = ex_mem_before.result.value;
+            out.mem_wdata = ex_mem_before.rt_value;
+            out.mem_rdata = cpu_.mem_wb().mem_data;
+
+            const mips::MemWb& wb = mem_wb_before;
+            const std::uint32_t dest = wb.ctrl.link ? 31u : (wb.ctrl.reg_dst ? wb.inst.rd : wb.inst.rt);
+            out.wb_write = wb.valid && wb.ctrl.reg_write && dest != 0;
+            out.wb_dest = dest;
+            out.wb_value = wb.ctrl.mem_to_reg ? wb.mem_data : wb.result.value;
+        } catch (const std::exception& e) {
+            out.error = e.what();
+        }
+        return out;
+    }
+
+private:
+    mips::PipelineCpu cpu_;
+};
+
 }  // namespace
 
 EMSCRIPTEN_BINDINGS(mipscore) {
@@ -389,4 +491,39 @@ EMSCRIPTEN_BINDINGS(mipscore) {
         .function("readWord", &Machine::readWord)
         .function("writeWord", &Machine::writeWord)
         .function("step", &Machine::step);
+
+    emscripten::value_object<PipeSlot>("PipeSlot")
+        .field("valid", &PipeSlot::valid)
+        .field("pc", &PipeSlot::pc)
+        .field("word", &PipeSlot::word);
+    emscripten::value_object<PipeTrace>("PipeTrace")
+        .field("cycle", &PipeTrace::cycle)
+        .field("if_stage", &PipeTrace::if_stage)
+        .field("id_stage", &PipeTrace::id_stage)
+        .field("ex_stage", &PipeTrace::ex_stage)
+        .field("mem_stage", &PipeTrace::mem_stage)
+        .field("wb_stage", &PipeTrace::wb_stage)
+        .field("stall", &PipeTrace::stall)
+        .field("flush", &PipeTrace::flush)
+        .field("next_pc", &PipeTrace::next_pc)
+        .field("id_rs", &PipeTrace::id_rs)
+        .field("id_rt", &PipeTrace::id_rt)
+        .field("ex_result", &PipeTrace::ex_result)
+        .field("mem_addr", &PipeTrace::mem_addr)
+        .field("mem_wdata", &PipeTrace::mem_wdata)
+        .field("mem_rdata", &PipeTrace::mem_rdata)
+        .field("wb_write", &PipeTrace::wb_write)
+        .field("wb_dest", &PipeTrace::wb_dest)
+        .field("wb_value", &PipeTrace::wb_value)
+        .field("error", &PipeTrace::error);
+    emscripten::class_<PipeMachine>("PipeMachine")
+        .constructor<std::uint32_t>()
+        .function("memSize", &PipeMachine::memSize)
+        .function("pc", &PipeMachine::pc)
+        .function("reg", &PipeMachine::reg)
+        .function("hi", &PipeMachine::hi)
+        .function("lo", &PipeMachine::lo)
+        .function("readWord", &PipeMachine::readWord)
+        .function("writeWord", &PipeMachine::writeWord)
+        .function("clock", &PipeMachine::clock);
 }

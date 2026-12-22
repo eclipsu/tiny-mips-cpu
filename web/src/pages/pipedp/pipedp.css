@@ -1,0 +1,268 @@
+/* Pipelined datapath figure. Same lecture-figure look as the single-cycle datapath:
+   black outlines, block fills from tokens.css, grey wires that turn black when used. */
+
+.pp-wide {
+  grid-template-columns: clamp(300px, 22vw, 380px) minmax(0, 1fr);
+}
+
+.fig-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--bar-edge);
+}
+
+.fig-scroll svg {
+  display: block;
+  width: 100%;
+  min-width: 980px;
+  height: auto;
+}
+
+.pipedp text {
+  dominant-baseline: middle;
+  font-family: var(--font-label);
+}
+
+/* ---------- Stages ---------- */
+
+.stage-bg {
+  fill: #fff;
+  stroke: none;
+}
+
+.stage-name {
+  fill: var(--ink);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.stage-asm {
+  fill: var(--ink);
+  font-family: var(--font-code) !important;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.stage-note {
+  fill: var(--ink-soft);
+  font-family: var(--font-code) !important;
+  font-size: 13px;
+}
+
+.stage.bubble .stage-asm {
+  fill: #b5b5b5;
+  font-style: italic;
+  font-weight: 400;
+}
+
+.stage.past-end .stage-asm {
+  fill: #b5b5b5;
+}
+
+.stage.stalled .stage-bg {
+  fill: #fbf0fb;
+}
+
+.stage.stalled .stage-note {
+  fill: var(--f-rt);
+  font-weight: 700;
+}
+
+.stage.flushed .stage-bg {
+  fill: #fdf0f0;
+}
+
+.stage.flushed .stage-asm {
+  fill: var(--danger);
+  text-decoration: line-through;
+}
+
+.stage.flushed .stage-note {
+  fill: var(--danger);
+  font-weight: 700;
+}
+
+/* ---------- Blocks ---------- */
+
+.box {
+  stroke: var(--ink);
+  stroke-width: 2.2;
+}
+
+.box.k-reg,
+.box.k-mem { fill: var(--fill-register); }
+.box.k-ctl,
+.box.k-alu { fill: var(--fill-unit); }
+.box.k-mux { fill: #fff; }
+
+.mux-in {
+  fill: var(--ink-soft);
+  font-family: var(--font-code) !important;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.unit {
+  transition: opacity 0.25s;
+}
+
+.unit.idle {
+  opacity: 0.3;
+}
+
+.u-title {
+  fill: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.u-title-s {
+  fill: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.u-note {
+  fill: var(--ink-soft);
+  font-size: 13px;
+}
+
+.u-mid {
+  fill: var(--ink);
+  font-family: var(--font-code) !important;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.u-small {
+  fill: var(--ink-soft);
+  font-family: var(--font-code) !important;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* Registers block */
+
+.r-role {
+  fill: var(--ink-soft);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.r-name {
+  fill: #b5b5b5;
+  font-family: var(--font-code) !important;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.r-name.f-rs,
+.r-name.f-rt,
+.r-name.f-rd {
+  fill: var(--fc);
+}
+
+.r-val {
+  fill: var(--ink);
+  font-family: var(--font-code) !important;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.reg-row.off .r-role {
+  fill: #c4c4c4;
+}
+
+.r-rule {
+  stroke: var(--bar-edge);
+  stroke-width: 1;
+}
+
+/* Pipeline registers */
+
+.bar-name {
+  fill: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.bar-note {
+  fill: var(--danger);
+  font-family: var(--font-code) !important;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.bar.alert .box {
+  stroke: var(--danger);
+  stroke-width: 3;
+}
+
+/* ---------- Wires ---------- */
+
+.bus .b-line {
+  fill: none;
+  stroke: #dcdcdc;
+  stroke-width: 4;
+  stroke-linejoin: round;
+}
+
+.bus .b-head,
+.bus .b-dot {
+  fill: #dcdcdc;
+}
+
+.bus.on .b-line { stroke: var(--ink); }
+.bus.on .b-head,
+.bus.on .b-dot { fill: var(--ink); }
+
+.bus.ctl .b-line {
+  stroke-width: 2.2;
+  stroke-dasharray: 6 4;
+}
+
+.bus.ctl.on .b-line { stroke: var(--f-opcode); }
+.bus.ctl.on .b-head { fill: var(--f-opcode); }
+
+.bus.alert .b-line {
+  stroke-width: 2.6;
+}
+
+.bus.alert.on .b-line { stroke: var(--danger); }
+.bus.alert.on .b-head,
+.bus.alert.on .b-dot { fill: var(--danger); }
+
+.bus.fwd .b-line {
+  stroke-width: 2.6;
+  stroke-dasharray: 2 4;
+}
+
+.bus.fwd.on .b-line { stroke: var(--f-rs); }
+.bus.fwd.on .b-head,
+.bus.fwd.on .b-dot { fill: var(--f-rs); }
+
+.b-label {
+  fill: #b5b5b5;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.bus.on .b-label { fill: var(--ink-soft); }
+.bus.alert.on .b-label { fill: var(--danger); }
+
+.tag-box {
+  fill: var(--fill-output);
+  stroke: var(--ink);
+  stroke-width: 1.4;
+}
+
+.tag-text {
+  fill: var(--ink);
+  font-family: var(--font-code) !important;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .unit { transition: none; }
+}
