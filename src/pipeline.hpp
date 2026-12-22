@@ -110,6 +110,8 @@ private:
     std::uint32_t hi_ = 0;
     std::uint32_t lo_ = 0;
     std::uint64_t cycle_ = 0;
+    bool redirect_ = false;
+    std::uint32_t redirect_pc_ = 0;
 
     IfId if_id_;
     IdEx id_ex_;

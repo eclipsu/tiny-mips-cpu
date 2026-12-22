@@ -54,7 +54,10 @@ CycleTrace PipelineCpu::clock() {
     ExMem next_ex_mem = execute(id_ex_);
     IdEx next_id_ex;
     IfId next_if_id;
-    if (stall) {
+
+     if (redirect_) {
+        pc_ = redirect_pc_;
+    } else if (stall) {
         next_if_id = if_id_;
     } else {
         next_id_ex = decode_stage(if_id_);
@@ -91,7 +94,6 @@ IdEx PipelineCpu::decode_stage(const IfId& in) {
     if(out.inst.op == Op::Unknown) {
         throw std::runtime_error("Unknown Opcode");
     }
-    
     out.ctrl = control_for(out.inst.op);
     out.rs_value = regs_.read(out.inst.rs);
     out.rt_value = regs_.read(out.inst.rt);
@@ -104,6 +106,7 @@ IdEx PipelineCpu::decode_stage(const IfId& in) {
 // EX: pick the ALU operands, run the ALU (and the mult/div unit).
 ExMem PipelineCpu::execute(const IdEx& in) {
     ExMem out;
+    redirect_ = false;
     if (!in.valid) return out;
 
 
@@ -178,6 +181,22 @@ ExMem PipelineCpu::execute(const IdEx& in) {
     }
 
     out.valid = true;
+
+    if (in.ctrl.branch) {
+        bool taken = (in.inst.op == Op::Beq) ? out.result.zero : !out.result.zero;
+        if (taken) {
+            redirect_ = true;
+            redirect_pc_ = in.pc + 4 + (static_cast<std::uint32_t>(in.inst.imm_sext) << 2);
+        }
+    }
+
+    if (in.ctrl.jump) {
+        redirect_ = true;
+        redirect_pc_ = in.ctrl.jump_reg
+            ? rs_value
+            : ((in.pc + 4) & 0xF0000000u) | (in.inst.target << 2);
+    }
+
     out.pc = in.pc;
     out.rt_value = rt_value;
     out.ctrl = in.ctrl;

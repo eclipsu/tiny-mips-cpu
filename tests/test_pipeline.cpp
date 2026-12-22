@@ -47,6 +47,34 @@ static void matches_reference(const std::vector<std::uint32_t>& program,
     check("LO matches Cpu", pipe.lo(), ref.lo());
 }
 
+// Like matches_reference, for programs with branches and jumps. Cpu steps until its PC reaches
+// the end of the program. PipelineCpu gets 3 cycles per instruction Cpu ran (each one costs at
+// most 1 cycle plus 2 for a flush) plus 4 to drain; past the end, memory is zeros, i.e. nops.
+static void matches_reference_branching(const std::vector<std::uint32_t>& program,
+                                        const std::vector<std::uint32_t>& addrs = {}) {
+    Cpu ref(4096);
+    PipelineCpu pipe(4096);
+    ref.load_program(0, program);
+    pipe.load_program(0, program);
+
+    const std::uint32_t end = static_cast<std::uint32_t>(4 * program.size());
+    std::size_t steps = 0;
+    while (ref.pc() != end && steps < 1000) {
+        ref.step();
+        ++steps;
+    }
+    check("Cpu reached the end of the program", ref.pc(), end);
+    for (std::size_t i = 0; i < 3 * steps + 4; ++i) pipe.clock();
+
+    for (std::uint8_t r = 1; r < 32; ++r) {
+        check("$" + std::to_string(r) + " matches Cpu", pipe.regs().read(r), ref.regs().read(r));
+    }
+    for (std::uint32_t a : addrs) {
+        check("memory at " + hex(a, 8) + " matches Cpu", pipe.memory().read32(a),
+              ref.memory().read32(a));
+    }
+}
+
 int main() {
     return run("Pipeline", [] {
         section("1. Instructions move one stage per cycle", [] {
@@ -166,6 +194,94 @@ int main() {
                 enc_r(kFunctMfhi, 0, 0, kT3),             // mfhi $t3
                 enc_r(kFunctAdd, kT2, kT3, kS0),          // add  $s0, $t2, $t3  (both forwarded)
             });
+        });
+
+        constexpr std::uint8_t kOpJ = 2, kOpJal = 3, kOpBeq = 4, kOpBne = 5;
+        constexpr std::uint8_t kFunctJr = 0x08, kRa = 31;
+
+        section("10. beq taken flushes the 2 instructions behind it; bne not taken does not", [] {
+            matches_reference_branching({
+                enc_i(kOpAddi, kZero, kT0, 1),    // 0x00: addi $t0, $zero, 1
+                enc_i(kOpAddi, kZero, kT1, 1),    // 0x04: addi $t1, $zero, 1
+                enc_i(kOpBeq, kT0, kT1, 2),       // 0x08: beq  $t0, $t1, 0x14   (taken)
+                enc_i(kOpAddi, kZero, kT2, 99),   // 0x0C: addi $t2, $zero, 99   (flushed)
+                enc_i(kOpAddi, kZero, kT3, 99),   // 0x10: addi $t3, $zero, 99   (flushed)
+                enc_i(kOpBne, kT0, kT1, 1),       // 0x14: bne  $t0, $t1, 0x1C   (not taken)
+                enc_i(kOpAddi, kT2, kT2, 3),      // 0x18: addi $t2, $t2, 3      (runs)
+            });
+        });
+
+        section("11. A taken branch costs 2 bubbles", [] {
+            PipelineCpu cpu(1024);
+            cpu.load_program(0, {
+                enc_i(kOpBeq, kZero, kZero, 3),   // 0x00: beq $zero, $zero, 0x10
+                kNop, kNop, kNop, kNop, kNop, kNop,
+            });
+            cpu.clock();                   // cycle 0: beq in IF
+            cpu.clock();                   // cycle 1: beq in ID
+            cpu.clock();                   // cycle 2: beq in EX -> taken, flush
+            CycleTrace c3 = cpu.clock();
+            check("cycle 3: IF fetches the target", c3.if_stage.pc, 0x10u);
+            check("cycle 3: ID is a bubble", c3.id_stage.valid, false);
+            check("cycle 3: EX is a bubble", c3.ex_stage.valid, false);
+            check("cycle 3: beq is in MEM", c3.mem_stage.pc, 0u);
+            CycleTrace c4 = cpu.clock();
+            check("cycle 4: the target moved to ID (no second redirect)", c4.id_stage.pc, 0x10u);
+            check("cycle 4: IF fetches target + 4", c4.if_stage.pc, 0x14u);
+        });
+
+        section("12. Loop: sum 5+4+3+2+1 with bne going backwards", [] {
+            matches_reference_branching({
+                enc_i(kOpAddi, kZero, kT0, 5),    // 0x00: addi $t0, $zero, 5    counter
+                enc_i(kOpAddi, kZero, kT2, 0),    // 0x04: addi $t2, $zero, 0    sum
+                enc_r(kFunctAdd, kT2, kT0, kT2),  // 0x08: add  $t2, $t2, $t0    loop:
+                enc_i(kOpAddi, kT0, kT0, -1),     // 0x0C: addi $t0, $t0, -1
+                enc_i(kOpBne, kT0, kZero, -3),    // 0x10: bne  $t0, $zero, loop (needs forwarding)
+                enc_i(kOpSw, kZero, kT2, 0x100),  // 0x14: sw   $t2, 0x100($zero)
+            }, {0x100});
+        });
+
+        section("13. jal / jr call and return; j skips over code", [] {
+            matches_reference_branching({
+                enc_j(kOpJal, 0x10 / 4),          // 0x00: jal  func          $ra = 0x04
+                enc_i(kOpAddi, kZero, kT1, 2),    // 0x04: addi $t1, $zero, 2  (after return)
+                enc_j(kOpJ, 0x1C / 4),            // 0x08: j    end
+                enc_i(kOpAddi, kZero, kT2, 99),   // 0x0C: addi $t2, $zero, 99 (skipped)
+                enc_i(kOpAddi, kZero, kT0, 5),    // 0x10: func: addi $t0, $zero, 5
+                enc_r(kFunctJr, kRa, 0, 0),       // 0x14: jr   $ra
+                enc_i(kOpAddi, kZero, kT3, 99),   // 0x18: addi $t3, $zero, 99 (never runs)
+            });
+        });
+
+        section("14. The trace reports stalls and flushes (for the UI)", [] {
+            PipelineCpu stall_cpu(1024);
+            stall_cpu.load_program(0, {
+                enc_i(kOpLw, kZero, kT0, 0x100),  // 0x0: lw  $t0, 0x100($zero)
+                enc_r(kFunctAdd, kT0, kT0, kT1),  // 0x4: add $t1, $t0, $t0
+                kNop, kNop, kNop, kNop,
+            });
+            CycleTrace s0 = stall_cpu.clock();
+            CycleTrace s1 = stall_cpu.clock();
+            CycleTrace s2 = stall_cpu.clock();  // lw in EX, add in ID
+            CycleTrace s3 = stall_cpu.clock();
+            check("no stall in cycle 0", s0.stall, false);
+            check("no stall in cycle 1", s1.stall, false);
+            check("cycle 2: stall (lw in EX, add needs $t0)", s2.stall, true);
+            check("cycle 3: no stall any more", s3.stall, false);
+
+            PipelineCpu flush_cpu(1024);
+            flush_cpu.load_program(0, {
+                enc_i(kOpBeq, kZero, kZero, 3),   // 0x0: beq $zero, $zero, 0x10
+                kNop, kNop, kNop, kNop, kNop, kNop,
+            });
+            CycleTrace f0 = flush_cpu.clock();
+            CycleTrace f1 = flush_cpu.clock();
+            CycleTrace f2 = flush_cpu.clock();  // beq in EX: taken
+            CycleTrace f3 = flush_cpu.clock();
+            check("no flush in cycle 0", f0.flush, false);
+            check("no flush in cycle 1", f1.flush, false);
+            check("cycle 2: flush (beq taken in EX)", f2.flush, true);
+            check("cycle 3: no flush any more", f3.flush, false);
         });
 
         // TODO: shifts, lui, ori/andi (zero-extend), slt, mult/div + mfhi/mflo.
