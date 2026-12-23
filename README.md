@@ -1,91 +1,69 @@
-# MIPS Datapath & Pipeline Emulator
+# tiny-mips-cpu
 
-An educational 32-bit MIPS emulator that shows the datapath and the 5-stage pipeline (IF, ID, EX, MEM, WB).
-The behavior follows the CE230 Computer Systems lectures (Lectures 18, 19, 21, and 22).
+A 32-bit MIPS CPU written in C++17, in two versions: a single-cycle CPU and a 5-stage pipelined
+CPU (IF, ID, EX, MEM, WB) with forwarding, load-use stalls and branch flushes. Everything is
+done on the bits, the way the hardware does it: the ALU, the decoder, and the shift-and-add
+multiplier and restoring divider.
 
-The core is plain C++17. The same code runs the unit tests and, compiled to WebAssembly, the web UI.
+It implements a subset of MIPS I, following the CE230 Computer Systems lectures (Lectures 14,
+18, 19, 21 and 22) and Patterson & Hennessy.
 
-**Live demo:** [mips.shrestharajeev.com.np](http://mips.shrestharajeev.com.np/)
+**Live visualizer:** [mips.shrestharajeev.com.np](https://mips.shrestharajeev.com.np/)
 
-## Datapath
+## The pipeline
 
-Step a program through the single-cycle datapath (Lecture 19). Every value on the page comes
-from `Cpu::step()` in C++, compiled to WebAssembly: the page only draws the `StepTrace` it returns.
+`PipelineCpu::clock()` advances all five stages by one cycle. Up to five instructions are in
+flight at once, so everything a later stage needs (control signals, register values, the ALU
+result) travels with the instruction in the pipeline registers `IF/ID`, `ID/EX`, `EX/MEM` and
+`MEM/WB`. A `valid` bit marks bubbles.
 
-- **Instruction memory** (left): the loaded program with its disassembly. The highlighted row is
-  the next instruction; the dashed row is the one that just ran.
-- **Datapath** (middle): PC, instruction memory, control, registers, ALU, next-PC logic and data
-  memory, joined by named buses. A bus turns black when it carries data, with its value in a
-  yellow tag. Control shows only the signals that are on; blocks the instruction doesn't use fade out.
-- **Registers** (left) and **data memory** (right): the written register or word is highlighted,
-  and every value can be edited before the next step.
-- **Step** (`S`) runs one instruction and plays it phase by phase: Fetch, Decode, Execute,
-  Memory, Write back. **Run** (`R`) keeps stepping until the program ends. Click a phase to
-  see the cycle up to that point.
-- Pick one of the example programs or paste your own hex words under **Edit program**.
-- If the trace disagrees with `decode()` and `control_for()`, or `step()` throws, the page says
-  so above the figure.
+- **Forwarding.** When an instruction in EX needs a register that an older instruction hasn't
+  written back yet, the value comes straight from `EX/MEM` or `MEM/WB` (newest first). This
+  covers the ALU operands, the shift amount, `sw`'s store data, and `mult`/`div`.
+- **Load-use stalls.** A value loaded by `lw` doesn't exist until MEM, so it can't be forwarded
+  to the very next instruction. The hazard unit holds the PC and `IF/ID` for one cycle and puts a
+  bubble into `ID/EX`.
+- **Branches and jumps** are resolved in EX, predicting "not taken". When one is taken, the two
+  instructions fetched behind it are flushed. There are no delay slots.
+- **Register file timing.** Write-back runs before decode within a cycle, which models "write in
+  the first half, read in the second half". Two `nop`s between dependent instructions are enough
+  even without forwarding.
+- `mfhi`, `mflo` and `jal`'s link address are chosen in EX, so forwarding handles them like
+  any other result.
 
-### R-type: `add $t2, $t0, $t1`
+A load-use stall, cycle by cycle (6 instructions, 11 cycles, CPI 1.83):
 
-Reads 5 and 7, the ALU adds them, and 12 is written back to `$t2`. Data memory is not used.
+```
+cycle                  0   1   2   3   4   5   6   7   8   9   10
+addi $t0, $zero, 5     IF  ID  EX  MEM WB
+addi $t1, $zero, 7         IF  ID  EX  MEM WB
+add  $t2, $t0, $t1             IF  ID  EX  MEM WB              <- $t0, $t1 forwarded
+sw   $t2, 256($zero)               IF  ID  EX  MEM WB          <- $t2 forwarded
+lw   $t3, 256($zero)                   IF  ID  EX  MEM WB
+add  $t4, $t3, $t3                         IF  ID  ID  EX  MEM WB   <- waits 1 cycle for $t3
+```
 
-![Datapath running add](docs/screenshots/datapath-add.png)
+## Testing against the single-cycle CPU
 
-### Store: `sw $t2, 256($zero)`
-
-The ALU adds the immediate 256 to `$zero` to form the address, and `$t2` goes to data memory as write data.
-
-![Datapath running sw](docs/screenshots/datapath-sw.png)
-
-### Branch: `bne $t0, $zero, -3`
-
-The ALU subtracts, Zero is 0, so the branch is taken and the next PC is `0x8`, the top of the loop.
-
-![Datapath running bne](docs/screenshots/datapath-bne.png)
-
-## Decoder
-
-Type a 32-bit instruction word or pick an example. The page splits the word into its fields,
-names the registers, and disassembles it.
-
-- Click any bit in the instruction register to flip it and see how the decode changes.
-- The URL keeps the current word (`#0x8E080004`), so you can link to a specific instruction.
-
-### R-type: `add $t0, $t1, $t2`
-
-![R-type add](docs/screenshots/r-type-add.png)
-
-### I-type: `lw $t0, 4($s0)`
-
-![I-type load word](docs/screenshots/i-type-lw.png)
-
-### J-type: `j 0x8`
-
-![J-type jump](docs/screenshots/j-type-j.png)
-
-## Status
-
-- [x] Core: memory, register file, ALU, decoder, control unit
-- [x] Single-cycle CPU with a per-instruction trace
-- [x] Web UI: decoder (C++ core compiled to WebAssembly)
-- [x] Web UI: step through a program on the single-cycle datapath
-- [ ] 5-stage pipeline with pipeline registers
-- [ ] Forwarding, load-use stalls, and branch/jump handling in ID
+The single-cycle `Cpu` is the reference. Every pipeline test runs the same program on both CPUs
+and checks that every register, HI, LO and the memory words it touched end up identical. The
+tests cover forwarding with no `nop`s, load-use stalls, back-to-back branches, loops,
+`jal`/`jr`, and multiply/divide results read right away with `mfhi`/`mflo`.
 
 ## Supported instructions
 
 | Format | Instructions |
 |---|---|
-| R | `add` `sub` `and` `or` `xor` `nor` `slt` `sll` `srl` `sra` `jr` |
+| R | `add` `sub` `and` `or` `xor` `nor` `slt` `sll` `srl` `sra` `sllv` `srlv` `jr` |
+| R (HI/LO) | `mult` `multu` `div` `divu` `mfhi` `mflo` |
 | I | `addi` `slti` `andi` `ori` `lui` `lw` `sw` `beq` `bne` |
 | J | `j` `jal` |
 
 ## Bit-level implementation
 
-The ALU and decoder work on the bits directly, the way the hardware does: subtraction and
-comparisons are built from addition, XOR and the sign bit instead of C++'s `-` and `<`,
-and instruction fields come out with shifts and masks.
+The ALU and decoder work on the bits directly: subtraction and comparisons are built from
+addition, XOR and the sign bit instead of C++'s `-` and `<`, and instruction fields come out
+with shifts and masks.
 
 **Subtraction** is addition of the two's complement (invert, add one):
 
@@ -129,8 +107,7 @@ case AluOp::Sra: {
 }
 ```
 
-**Decoding** pulls each field out of the 32-bit word with a shift and a mask, matching the bit
-ranges in the decoder screenshots above:
+**Decoding** pulls each field out of the 32-bit word with a shift and a mask:
 
 ```cpp
 std::uint8_t opcode = (word >> 26) & 0x3F;   // bits 31-26
@@ -145,7 +122,13 @@ std::int32_t  imm_sext = static_cast<std::int16_t>(imm_zext);
 std::uint32_t target   = word & 0x03FFFFFF;
 ```
 
-Full source: [`src/alu.cpp`](src/alu.cpp), [`src/decode.cpp`](src/decode.cpp).
+**Multiply and divide** never use `*` or `/`. `mult`/`multu` run the refined shift-and-add
+multiplier and `div`/`divu` the restoring divider (Lecture 14), 32 iterations each, into HI and
+LO. Both can be stepped one iteration at a time (`refined_mul_step`, `refined_div_step`).
+
+Full source: [`src/alu.cpp`](src/alu.cpp), [`src/decode.cpp`](src/decode.cpp),
+[`src/pipeline.cpp`](src/pipeline.cpp), [`src/multiplier.cpp`](src/multiplier.cpp),
+[`src/divider.cpp`](src/divider.cpp).
 
 ## Build and test
 
@@ -153,8 +136,8 @@ Requires a C++17 compiler and CMake 3.16 or newer. No test framework: `tests/che
 small harness that prints one line per check.
 
 ```bash
-make test             # run every unit, then list the ones that failed
-make decode           # run one unit's tests (also: regfile, memory, alu, multiplier, control, cpu)
+make test                    # run every unit, then list the ones that failed
+make pipeline                # run one unit (also: regfile, memory, alu, multiplier, divider, decode, control, cpu)
 make probe WORD=0x8E080004   # print every field decode() returns
 ```
 
@@ -173,35 +156,6 @@ Decode: 30 passed, 1 failed
 
 GitHub Actions (`.github/workflows/tests.yml`) runs each unit as its own job.
 
-## Web UI
-
-Requires [Emscripten](https://emscripten.org/docs/getting_started/downloads.html) (`em++` on your PATH, or emsdk in `~/emsdk`) and Node 22.
-
-```bash
-cd web
-npm install
-npm run dev           # builds the WASM module, then starts Vite on localhost
-```
-
-Open `/index.html` for the pipelined datapath (the default page), `/single.html` for the single-cycle one, `/chart.html` for the pipeline chart (instructions × cycles), `/muldiv.html` for the multiplier and divider, and `/decoder.html` for the decoder.
-
-`web/scripts/build-wasm.sh` compiles the core (`src/alu.cpp`, `control.cpp`, `cpu.cpp`,
-`decode.cpp`, `divider.cpp`, `memory.cpp`, `multiplier.cpp`, `regfile.cpp`) and `wasm/bindings.cpp` into
-`web/src/wasm/mipscore.wasm`. `npm run dev` and `npm run build` rerun it, so a change in `src/`
-shows up in the page on the next run.
-
-The bindings use embind to expose:
-
-- `decode(word)` and `registerName(reg)`
-- `control(word)`: `mips::control_for()` for the decoded word
-- `Machine`: a `mips::Cpu` the page can load, read and write (registers, memory, PC) and `step()`.
-  `step()` returns the `StepTrace` as a plain object, with `error` set if the C++ threw.
-
-`web/src/shared/core.ts` loads the module and wraps it in a typed `Core` interface.
-
-Every push to `main` or `feature/web-ui` that touches `src/`, `wasm/` or `web/` is built by
-GitHub Actions (`.github/workflows/pages.yml`) and deployed to GitHub Pages.
-
 ## Layout
 
 ```
@@ -211,22 +165,38 @@ src/
   alu.*         ALU operations and the zero flag
   decode.*      instruction fields, opcodes, disassembly
   control.*     control-signal table (Lecture 19, slides 24-25)
+  multiplier.*  shift-and-add multiplier (Lecture 14)
+  divider.*     restoring divider (Lecture 14)
   cpu.*         single-cycle CPU; step() returns a StepTrace
+  pipeline.*    5-stage pipelined CPU; clock() returns a CycleTrace
   encode.hpp    helpers for hand-assembling test programs
 tests/          unit tests, one program per unit (check.hpp is the harness)
 tools/          probe_decode: command-line decoder (make probe)
-wasm/           embind bindings that expose the core to JavaScript
-web/            Vite + TypeScript front end
-  src/pages/probe/      decoder page
-  src/pages/datapath/   datapath page (diagram.ts draws the figure)
-  src/pages/muldiv/     multiplier / divider page (steps refined_mul_step / refined_div_step)
-  src/shared/           WASM loader and page navigation
 docs/           screenshots
 ```
 
 ## Notes on the model
 
-- Branches are resolved in the ID stage, as in the lecture's improved design (Lecture 22). A taken branch or jump discards the instruction that followed it.
-- Addresses are byte addresses. Word accesses must be 4-byte aligned.
-- Overflow on `add` and `sub` wraps around. The trapping forms are not modeled.
-- Floating-point arithmetic (Lecture 18, slides 2-6) is out of scope for this datapath.
+- A subset of MIPS I. Unlike real MIPS I there are no branch or load delay slots: taken branches
+  flush, and load-use hazards stall, as in Patterson & Hennessy.
+- Addresses are byte addresses. Word accesses must be 4-byte aligned. Memory is big-endian.
+- Overflow on `add`, `addi` and `sub` wraps around. The trapping forms are not modeled.
+- Divide by zero doesn't trap or crash, like real MIPS (the result is undefined).
+- Floating-point arithmetic (Lecture 18, slides 2-6) is out of scope.
+
+## Visualizer
+
+The visualizer is a separate project that runs this C++ code in the browser, compiled to
+WebAssembly. It draws only what the CPU reports each cycle: the pipelined and single-cycle
+datapaths, a pipeline chart, the multiplier and divider step by step, and an instruction decoder.
+Try it at [mips.shrestharajeev.com.np](https://mips.shrestharajeev.com.np/).
+
+![Datapath running add](docs/screenshots/datapath-add.png)
+
+![I-type load word in the decoder](docs/screenshots/i-type-lw.png)
+
+## Next
+
+- An assembler (`tmas`): MIPS assembly text to machine words, with labels
+- More instructions: `srav`, `sltu`, `sltiu`, `xori`, `lb`/`sb`, `syscall`
+- A compiler for a small subset of C, and a memory-mapped screen
