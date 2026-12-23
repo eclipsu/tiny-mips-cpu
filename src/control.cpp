@@ -57,6 +57,13 @@ ControlSignals control_for(Op op) {
         case Op::Sra:
             control = r_type(AluOp::Sra);
             break;
+        // Same ALU ops as sll / srl; the datapath feeds rs instead of shamt as the amount.
+        case Op::Sllv:
+            control = r_type(AluOp::Sll);
+            break;
+        case Op::Srlv:
+            control = r_type(AluOp::Srl);
+            break;
 
         // jr: jump to rs, no register write.
         case Op::Jr:

@@ -27,6 +27,8 @@ inline std::string name_of(Op op) {
         case Op::Sll:  return "Op::Sll";
         case Op::Srl:  return "Op::Srl";
         case Op::Sra:  return "Op::Sra";
+        case Op::Sllv: return "Op::Sllv";
+        case Op::Srlv: return "Op::Srlv";
         case Op::Jr:   return "Op::Jr";
         case Op::Add:  return "Op::Add";
         case Op::Sub:  return "Op::Sub";

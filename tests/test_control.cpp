@@ -116,6 +116,22 @@ int main() {
             check("mflo: HiLoWrite = 0", lo.hilo_write, false);
         });
 
+        // Same signals as sll / srl: only where the amount comes from differs, and that is
+        // the datapath's job (the shift-amount mux), not a control signal here.
+        section("7d. sllv / srlv: R-type ALU, shifts like sll / srl", [] {
+            ControlSignals l = control_for(Op::Sllv);
+            check("sllv: RegWrite = 1", l.reg_write, true);
+            check("sllv: RegDst = 1 (destination is rd)", l.reg_dst, true);
+            check("sllv: ALUSrc = 0", l.alu_src, false);
+            check("sllv: ALU op is Sll", l.alu_op, AluOp::Sll);
+            check("sllv: MemWrite = 0", l.mem_write, false);
+
+            ControlSignals r = control_for(Op::Srlv);
+            check("srlv: RegWrite = 1", r.reg_write, true);
+            check("srlv: RegDst = 1", r.reg_dst, true);
+            check("srlv: ALU op is Srl", r.alu_op, AluOp::Srl);
+        });
+
         section("8. Unknown instruction: every signal off, nothing changes", [] {
             ControlSignals c = control_for(Op::Unknown);
             check("RegWrite = 0", c.reg_write, false);

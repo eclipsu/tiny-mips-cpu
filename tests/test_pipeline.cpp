@@ -284,6 +284,38 @@ int main() {
             check("cycle 3: no flush any more", f3.flush, false);
         });
 
+        section("15. sllv / srlv: the amount (rs) and the value (rt) are both forwarded", [] {
+            constexpr std::uint8_t kSllv = 0x04, kSrlv = 0x06;
+            matches_reference({
+                enc_i(kOpAddi, kZero, kT0, -16),   // $t0 = 0xFFFFFFF0
+                enc_i(kOpAddi, kZero, kT1, 4),     // $t1 = 4: the amount, forwarded from EX/MEM
+                enc_r(kSllv, kT1, kT0, kT2),       // sllv $t2, $t0, $t1
+                enc_r(kSrlv, kT1, kT2, kT3),       // srlv $t3, $t2, $t1: value forwarded too
+            });
+        });
+
+        section("16. Load-use on the shift amount stalls one cycle", [] {
+            constexpr std::uint8_t kSllv = 0x04;
+            matches_reference({
+                enc_i(kOpAddi, kZero, kT0, 1),
+                enc_i(kOpAddi, kZero, kT1, 8),
+                enc_i(kOpSw, kZero, kT1, 256),     // mem[0x100] = 8
+                enc_i(kOpLw, kZero, kT1, 256),     // $t1 = 8, from memory
+                enc_r(kSllv, kT1, kT0, kT2),       // needs $t1 right away: stall
+            }, {256}, 1);
+
+            PipelineCpu pipe(1024);
+            pipe.load_program(0, {
+                enc_i(kOpAddi, kZero, kT0, 1),
+                enc_i(kOpAddi, kZero, kT1, 8),
+                enc_i(kOpSw, kZero, kT1, 256),
+                enc_i(kOpLw, kZero, kT1, 256),
+                enc_r(kSllv, kT1, kT0, kT2),
+            });
+            for (int i = 0; i < 5 + 4 + 1; ++i) pipe.clock();
+            check("$t2 = 1 << 8 = 256", pipe.regs().read(kT2), 256u);
+        });
+
         // TODO: shifts, lui, ori/andi (zero-extend), slt, mult/div + mfhi/mflo.
         // TODO: a bubble writes nothing (a bubble in WB must not touch $zero..$ra).
     });

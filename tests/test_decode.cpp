@@ -94,6 +94,26 @@ int main() {
             check("disassembles", disassemble(i), std::string("sll $t0, $t1, 4"));
         });
 
+        // sllv / srlv: like sll / srl, but the amount is in a register (rs), not in shamt.
+        // The value to shift is rt, same as sll. Assembly order is rd, rt, rs.
+        //
+        //   0x01285004 = 000000 01001 01000 01010 00000 000100
+        //                opcode  rs    rt    rd   shamt funct
+        //                   0     9     8    10     0   0x04 = sllv
+        section("5b. Variable shifts: sllv $t2, $t0, $t1 = 0x01285004, srlv = 0x01285006", [] {
+            Instruction l = decode(0x01285004u);
+            check("sllv: op", l.op, Op::Sllv, "opcode 0 + funct 0x04 is sllv");
+            check("sllv: format is R", l.format, Format::R);
+            check("sllv: rs = 9 ($t1, the amount)", l.rs, 9);
+            check("sllv: rt = 8 ($t0, the value)", l.rt, 8);
+            check("sllv: rd = 10 ($t2)", l.rd, 10);
+            check("sllv: disassembles as rd, rt, rs", disassemble(l), std::string("sllv $t2, $t0, $t1"));
+
+            Instruction r = decode(0x01285006u);
+            check("srlv: op", r.op, Op::Srlv, "opcode 0 + funct 0x06 is srlv");
+            check("srlv: disassembles", disassemble(r), std::string("srlv $t2, $t0, $t1"));
+        });
+
         // Lecture 19, Q5: j with target field 2 (jumps to address 2 * 4 = 8).
         //
         //   0x08000002 = 000010 00000000000000000000000010
