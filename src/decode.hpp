@@ -26,6 +26,10 @@ enum class Op : std::uint8_t {
     //   div rs, rt    funct 0x1A   LO = rs / rt, HI = rs % rt (signed)
     //   divu rs, rt   funct 0x1B   LO = rs / rt, HI = rs % rt (unsigned)
     Div, Divu,
+    // R-type, shift by a register: the amount is rs (low 5 bits), the value is rt.
+    //   sllv rd, rt, rs   funct 0x04   rd = rt << rs
+    //   srlv rd, rt, rs   funct 0x06   rd = rt >> rs (logical)
+    Sllv, Srlv,
 };
 
 // The fields of a 32-bit instruction word, split out for display and execution.

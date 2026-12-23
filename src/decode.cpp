@@ -20,6 +20,8 @@ Op decode_funct(std::uint8_t funct) {
         case 0x00: return Op::Sll;
         case 0x02: return Op::Srl;
         case 0x03: return Op::Sra;
+        case 0x04: return Op::Sllv;
+        case 0x06: return Op::Srlv;
         case 0x08: return Op::Jr;
         case 0x20: return Op::Add;
         case 0x22: return Op::Sub;
@@ -114,6 +116,8 @@ std::string mnemonic(Op op) {
         case Op::Sll:  return "sll";
         case Op::Srl:  return "srl";
         case Op::Sra:  return "sra";
+        case Op::Sllv: return "sllv";
+        case Op::Srlv: return "srlv";
         case Op::Jr:   return "jr";
         case Op::Add:  return "add";
         case Op::Sub:  return "sub";
@@ -162,6 +166,15 @@ std::string disassemble(const Instruction& inst) {
                           RegisterFile::name(inst.rd) + ", " +
                           RegisterFile::name(inst.rt) + ", " +
                           std::to_string(inst.shamt);
+                    break;
+
+                // rd, rt, rs (the amount register comes last)
+                case Op::Sllv:
+                case Op::Srlv:
+                    dis = name + " " +
+                          RegisterFile::name(inst.rd) + ", " +
+                          RegisterFile::name(inst.rt) + ", " +
+                          RegisterFile::name(inst.rs);
                     break;
 
                 // rs

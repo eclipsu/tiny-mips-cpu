@@ -13,6 +13,11 @@ bool is_shift(Op op) {
     return op == Op::Srl || op == Op::Sll || op == Op::Sra; 
 }
 
+// sllv / srlv: shift rt by the amount in rs instead of shamt.
+bool is_variable_shift(Op op) {
+    return op == Op::Sllv || op == Op::Srlv;
+}
+
 bool does_zero_extend(Op op) {
     return op == Op::Andi || op == Op::Ori || op == Op::Lui; 
 }
@@ -141,6 +146,11 @@ ExMem PipelineCpu::execute(const IdEx& in) {
     if (is_shift(in.inst.op)) {
         a = rt_value;
         b = in.inst.shamt;
+    }
+
+    if (is_variable_shift(in.inst.op)) {
+        a = rt_value;  // both forwarded, so a value computed just before is used
+        b = rs_value;  // the ALU keeps only the low 5 bits
     }
 
     if (in.inst.op == Op::Lui) {

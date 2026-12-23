@@ -20,6 +20,11 @@ constexpr std::uint8_t kOpJ = 2, kOpJal = 3;
 constexpr std::uint8_t kFunctAdd = 0x20;
 constexpr std::uint8_t kFunctMult = 0x18, kFunctMultu = 0x19, kFunctMfhi = 0x10, kFunctMflo = 0x12;
 constexpr std::uint8_t kFunctDiv = 0x1A, kFunctDivu = 0x1B;
+constexpr std::uint8_t kFunctSllv = 0x04, kFunctSrlv = 0x06;
+
+// sllv / srlv rd, rt, rs: shift rt by the low 5 bits of rs.
+static std::uint32_t sllv(std::uint8_t rd, std::uint8_t rt, std::uint8_t rs) { return enc_r(kFunctSllv, rs, rt, rd); }
+static std::uint32_t srlv(std::uint8_t rd, std::uint8_t rt, std::uint8_t rs) { return enc_r(kFunctSrlv, rs, rt, rd); }
 
 // Multiply-unit encoders: mult/multu use rs and rt (rd = 0); mfhi/mflo use only rd.
 static std::uint32_t mult(std::uint8_t rs, std::uint8_t rt) { return enc_r(kFunctMult, rs, rt, 0); }
@@ -312,6 +317,34 @@ int main() {
             cpu.step();
             check("both steps ran: PC = 8", cpu.pc(), 8u,
                   "MIPS does not trap on / 0; never use C++ / or % with a 0 divisor");
+        });
+
+        section("23. sllv / srlv shift rt by the amount in rs", [] {
+            Cpu cpu(1024);
+            cpu.load_program(0, {
+                enc_i(kOpAddi, kZero, kT0, -16),  // $t0 = 0xFFFFFFF0
+                enc_i(kOpAddi, kZero, kT1, 4),    // $t1 = 4
+                sllv(kT2, kT0, kT1),              // $t2 = $t0 << 4
+                srlv(kT3, kT0, kT1),              // $t3 = $t0 >> 4 (logical)
+            });
+            for (int i = 0; i < 4; ++i) cpu.step();
+            check("sllv: 0xFFFFFFF0 << 4 = 0xFFFFFF00", cpu.regs().read(kT2), 0xFFFFFF00u);
+            check("srlv: 0xFFFFFFF0 >> 4 = 0x0FFFFFFF (zeros come in, not the sign)",
+                  cpu.regs().read(kT3), 0x0FFFFFFFu);
+            check("rs is only read, not changed", cpu.regs().read(kT1), 4u);
+        });
+
+        section("24. Only the low 5 bits of rs count (36 shifts by 4)", [] {
+            Cpu cpu(1024);
+            cpu.load_program(0, {
+                enc_i(kOpAddi, kZero, kT0, 1),
+                enc_i(kOpAddi, kZero, kT1, 36),   // 36 = 0b100100, low 5 bits = 4
+                sllv(kT2, kT0, kT1),
+                srlv(kT3, kT2, kT1),
+            });
+            for (int i = 0; i < 4; ++i) cpu.step();
+            check("1 << 36 is 1 << 4 = 16", cpu.regs().read(kT2), 16u, "use rs & 31, like the hardware");
+            check("16 >> 36 is 16 >> 4 = 1", cpu.regs().read(kT3), 1u);
         });
     });
 }
