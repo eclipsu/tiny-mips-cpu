@@ -3,6 +3,7 @@
 #   make test      run every unit's tests, then print which units failed
 #   make probe     print what decode() returns for WORD=0x... (default 0x2237FFF1)
 #   make probe-asm run one line through the assembler, LINE='add $t2, $t0, $t1'
+#   make tmas      build the assembler into build/tmas
 #   make clean     delete the build directory
 
 SHELL := /bin/bash
@@ -10,7 +11,7 @@ SHELL := /bin/bash
 BUILD := build
 UNITS := regfile memory alu multiplier divider decode control cpu pipeline asm
 
-.PHONY: all test clean configure probe probe-asm $(UNITS)
+.PHONY: all test clean configure probe probe-asm tmas $(UNITS)
 
 all: test
 
@@ -42,6 +43,10 @@ probe: configure
 probe-asm: configure
 	@cmake --build $(BUILD) --target probe_asm > $(BUILD)/build_probe_asm.log 2>&1 || (cat $(BUILD)/build_probe_asm.log; exit 1)
 	@./$(BUILD)/probe_asm '$(value LINE)'
+
+tmas: configure
+	@cmake --build $(BUILD) --target tmas > $(BUILD)/build_tmas.log 2>&1 || (cat $(BUILD)/build_tmas.log; exit 1)
+	@echo "built $(BUILD)/tmas"
 
 clean:
 	rm -rf $(BUILD)
