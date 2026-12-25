@@ -118,5 +118,43 @@ int main() {
             expect_throws<std::invalid_argument>("empty line is not an instruction", "std::invalid_argument",
                                                  [] { assemble_line(""); });
         });
+
+        section("7. Numbers: decimal, negative, hex", [] {
+            auto num = [](const std::string& text, std::int32_t want) {
+                std::int32_t got = 0;
+                try {
+                    got = parse_number(text);
+                } catch (const std::exception& e) {
+                    check("\"" + text + "\" is " + std::to_string(want), std::string("threw: ") + e.what(),
+                          std::to_string(want));
+                    return;
+                }
+                check("\"" + text + "\" is " + std::to_string(want), static_cast<long long>(got),
+                      static_cast<long long>(want));
+            };
+            num("0", 0);
+            num("10", 10);
+            num("-6", -6);
+            num("32767", 32767);
+            num("-32768", -32768);
+            num("0x100", 256);
+            num("0xFFFF", 65535);
+            num("0x1f", 31);
+            num("-0x8000", -32768);
+
+            expect_throws<std::invalid_argument>("\"\" is not a number", "std::invalid_argument",
+                                                 [] { parse_number(""); });
+            expect_throws<std::invalid_argument>("\"abc\" is not a number", "std::invalid_argument",
+                                                 [] { parse_number("abc"); });
+            expect_throws<std::invalid_argument>("\"12x\" is not a number", "std::invalid_argument",
+                                                 [] { parse_number("12x"); }, "stoi happily reads the 12 and stops");
+            expect_throws<std::invalid_argument>("\"0x\" is not a number", "std::invalid_argument",
+                                                 [] { parse_number("0x"); }, "same trap: it reads the 0");
+            expect_throws<std::invalid_argument>("\"$t0\" is not a number", "std::invalid_argument",
+                                                 [] { parse_number("$t0"); });
+            expect_throws<std::invalid_argument>("\"99999999999\" is too big", "std::invalid_argument",
+                                                 [] { parse_number("99999999999"); },
+                                                 "stoi throws std::out_of_range here, not invalid_argument");
+        });
     });
 }

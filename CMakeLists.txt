@@ -53,3 +53,6 @@ endif()
 # Debug tool: print every field decode() returns for one word. `make probe WORD=0x...`
 add_executable(probe_decode EXCLUDE_FROM_ALL tools/probe_decode.cpp src/decode.cpp src/regfile.cpp)
 target_include_directories(probe_decode PRIVATE src)
+
+add_executable(probe_asm EXCLUDE_FROM_ALL tools/probe_asm.cpp assembler/asm.cpp src/decode.cpp src/regfile.cpp)
+target_include_directories(probe_asm PRIVATE src assembler)

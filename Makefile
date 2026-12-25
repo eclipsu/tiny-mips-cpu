@@ -2,6 +2,7 @@
 #   make regfile   build and run only the register-file tests (same for memory, alu, multiplier, divider, decode, control, cpu, pipeline, asm)
 #   make test      run every unit's tests, then print which units failed
 #   make probe     print what decode() returns for WORD=0x... (default 0x2237FFF1)
+#   make probe-asm run one line through the assembler, LINE='add $t2, $t0, $t1'
 #   make clean     delete the build directory
 
 SHELL := /bin/bash
@@ -9,7 +10,7 @@ SHELL := /bin/bash
 BUILD := build
 UNITS := regfile memory alu multiplier divider decode control cpu pipeline asm
 
-.PHONY: all test clean configure probe $(UNITS)
+.PHONY: all test clean configure probe probe-asm $(UNITS)
 
 all: test
 
@@ -36,6 +37,11 @@ WORD ?= 0x2237FFF1
 probe: configure
 	@cmake --build $(BUILD) --target probe_decode > /dev/null
 	@./$(BUILD)/probe_decode $(WORD)
+
+# $(value LINE) so make doesn't eat the $ in $t0
+probe-asm: configure
+	@cmake --build $(BUILD) --target probe_asm > $(BUILD)/build_probe_asm.log 2>&1 || (cat $(BUILD)/build_probe_asm.log; exit 1)
+	@./$(BUILD)/probe_asm '$(value LINE)'
 
 clean:
 	rm -rf $(BUILD)

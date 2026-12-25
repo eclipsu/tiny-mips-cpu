@@ -113,6 +113,77 @@ std::vector<std::string> split_line(const std::string& line) {
     return result;
 }
 
+std::int32_t parse_number(const std::string& text) {
+
+    if (text.empty()) {
+        throw std::invalid_argument("Empty string is not a number");
+    }
+    
+    std::size_t i = 0; // bit read
+    std::uint8_t base = 10;
+    bool negative = false;
+
+    if (text[0] == '-') {
+        negative = true;
+        i = 1;
+    } else if (text[0] == '+') {
+        i = 1;
+    }
+
+    if (i == text.size()) {
+        throw std::invalid_argument("Sign without digits");
+    }
+
+    std::int32_t result = 0;
+    
+
+    if (i + 1 < text.size() && text[i] == '0') {
+        if (text[i + 1] == 'x' || text[i + 1] == 'X') {
+            base = 16;
+            i += 2;
+        } else if (text[i + 1] == 'b' || text[i + 1] == 'B') {
+            base = 2;
+            i += 2;
+        }
+    }
+
+    if (i == text.size()) {
+        throw std::invalid_argument("Prefix without digits");
+    }
+
+    for(; i < text.size(); ++i) {
+        char c = text[i];
+        std::int8_t digit = -1;
+        
+        if (c >= '0' && c <= '9') {
+            digit = c - '0';
+        } else if (c >= 'a' && c <= 'f') {
+            digit = c - 'a' + 10;
+        } else if (c >= 'A' && c <= 'F') {
+            digit = c - 'A' + 10;
+        }
+
+        if (digit < 0 || digit >= base) {
+            throw std::invalid_argument("Invalid character in number");
+        }
+
+
+        if (negative) {
+            if (result < (std::numeric_limits<int32_t>::min() + digit) / base)
+                throw std::invalid_argument("Input too small");
+            result = result * base - digit;
+        } else {
+            if (result > (std::numeric_limits<int32_t>::max() - digit) / base)
+                throw std::invalid_argument("Input too large");
+            result = result * base + digit;
+        }
+    }
+
+    return result;
+}
+
+
+
 std::uint32_t assemble_line(const std::string& line) {
     std::vector<std::string> tokens = split_line(line);
     if (tokens.empty()) {
