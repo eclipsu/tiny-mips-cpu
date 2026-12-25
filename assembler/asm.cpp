@@ -227,8 +227,31 @@ std::uint32_t assemble_line(const std::string& line) {
 
         return enc_i(it->second.opcode, rs, rt, imm);
     }
+
+    case Shape::RdRtShamt : {
+        std::uint8_t rd = parse_register(tokens[1]);
+        std::uint8_t rt = parse_register(tokens[2]);
+        std::uint8_t shamt = parse_number(tokens[3]);
+
+        if (shamt & ~31) {
+            throw std::invalid_argument(shamt + " shamt amount be 0 to 31, got " + shamt);
+        }
+        
+
+        return enc_r(it->second.funct, 0, rt, rd, shamt);
+    }
+
+    case Shape::RdRtRs : {
+        std::uint8_t rd = parse_register(tokens[1]);
+        std::uint8_t rt = parse_register(tokens[2]);
+        std::uint8_t rs = parse_register(tokens[3]);
+        
+
+        return enc_r(it->second.funct, rs, rt, rd);
+    }
+
     default:
-        throw std::invalid_argument("unknown instruction \"" + name + "\"");
+        throw std::invalid_argument("unknown instruction\"" + name + "\"");
     }
 
 }

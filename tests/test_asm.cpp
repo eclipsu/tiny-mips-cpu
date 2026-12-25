@@ -186,5 +186,34 @@ int main() {
             expect_throws<std::invalid_argument>("addi with a missing operand", "std::invalid_argument",
                                                  [] { assemble_line("addi $t0, $t0"); });
         });
+
+        section("10. Shift by a constant: rd, rt, shamt", [] {
+            check_word("sll $t0, $t1, 4", 0x00094100u);
+            check_word("srl $t0, $t1, 31", 0x000947C2u);
+            check_word("sra $s0, $t2, 1", 0x000A8043u);
+            check_word("sll $t0, $t1, 0", 0x00094000u);
+            check_word("sll $zero, $zero, 0", 0x00000000u);
+
+            expect_throws<std::invalid_argument>("shamt 32 is too big (5 bits: 0..31)", "std::invalid_argument",
+                                                 [] { assemble_line("sll $t0, $t1, 32"); });
+            expect_throws<std::invalid_argument>("shamt -1 is an error", "std::invalid_argument",
+                                                 [] { assemble_line("sll $t0, $t1, -1"); });
+            expect_throws<std::invalid_argument>("sll with a register instead of a number", "std::invalid_argument",
+                                                 [] { assemble_line("sll $t0, $t1, $t2"); },
+                                                 "that's sllv, not sll");
+            expect_throws<std::invalid_argument>("sll with a missing operand", "std::invalid_argument",
+                                                 [] { assemble_line("sll $t0, $t1"); });
+        });
+
+        section("11. Shift by a register: rd, rt, rs", [] {
+            check_word("sllv $t0, $t1, $t2", 0x01494004u);
+            check_word("srlv $s0, $s1, $a0", 0x00918006u);
+
+            expect_throws<std::invalid_argument>("sllv with a number instead of a register", "std::invalid_argument",
+                                                 [] { assemble_line("sllv $t0, $t1, 4"); },
+                                                 "that's sll, not sllv");
+            expect_throws<std::invalid_argument>("sllv with a missing operand", "std::invalid_argument",
+                                                 [] { assemble_line("sllv $t0, $t1"); });
+        });
     });
 }
