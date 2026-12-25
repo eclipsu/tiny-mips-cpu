@@ -7,6 +7,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <stack>
 
 namespace mips {
 
@@ -92,6 +93,12 @@ std::vector<std::string> split_line(const std::string& line) {
     std::vector<std::string> result;
     std::string buffer = "";
 
+    std::stack<char> stk;
+    std::unordered_map<char, char> closeToOpen = {
+        {')', '('},
+    };
+
+
     auto flush = [&] {
         if (!buffer.empty()) {
             result.push_back(buffer);
@@ -103,12 +110,27 @@ std::vector<std::string> split_line(const std::string& line) {
         if (ch == '#') {
             break;
         }
-        if (std::isspace(static_cast<unsigned char>(ch)) || ch == ',') {
+        if (std::isspace(static_cast<unsigned char>(ch)) || ch == ',' || ch == '(' || ch == ')') {
+
+            if (ch == '(') {
+                stk.push(ch);
+            } else if (ch == ')') {
+                if (stk.empty()) {
+                    throw std::invalid_argument("Unmatched closing parenthesis");
+                }
+                stk.pop();
+            }
+
             flush();
             continue;
         }
         buffer += ch;
     }
+
+    if (!stk.empty()) {
+        throw std::invalid_argument("Unclosed opening parenthesis");
+    }
+
     flush();
     return result;
 }
@@ -283,11 +305,27 @@ std::uint32_t assemble_line(const std::string& line) {
         std::uint32_t imm = parse_number(tokens[2]);
 
         if (imm < 0 || imm > 65535) {
-            throw std::invalid_argument(name + " immediate must be 0 to 65535, got " + tokens[3]);
+            throw std::invalid_argument(name + " immediate must be 0 to 65535, got " + tokens[2]);
         }
 
         return enc_i(it->second.opcode, 0, rt, imm);
         
+    }
+
+    case Shape::RtOffRs : {
+        if(tokens.size() != 4)
+            throw std::invalid_argument("too less or too many arguments");
+
+        std::uint8_t rt = parse_register(tokens[1]);
+        std::int32_t offset = parse_number(tokens[2]);
+        std::uint8_t rs = parse_register(tokens[3]);
+
+        if (offset < -32768 || offset > 32767) {
+            throw std::invalid_argument(name + " offset must be -32768 to 32767, got " + tokens[2]);
+        }
+
+        return enc_i(it->second.opcode, rs, rt, offset);
+
     }
 
 

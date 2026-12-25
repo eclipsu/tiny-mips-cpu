@@ -74,7 +74,7 @@ int main() {
             check_tokens("   add    $t2 ,  $t0,\t$t1   ", {"add", "$t2", "$t0", "$t1"});
             check_tokens("add $t2, $t0, $t1   # sum", {"add", "$t2", "$t0", "$t1"});
             check_tokens("add $t2, $t0, $t1#no space", {"add", "$t2", "$t0", "$t1"});
-            check_tokens("lw $t0, 4($s0)", {"lw", "$t0", "4($s0)"});
+            check_tokens("lw $t0, 4($s0)", {"lw", "$t0", "4", "$s0"});
             check_tokens("jr $ra", {"jr", "$ra"});
             check_tokens("", {});
             check_tokens("      ", {});
