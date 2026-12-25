@@ -1,37 +1,41 @@
 # tiny-mips-cpu
 
-A 32-bit MIPS CPU written in C++17, in two versions: a single-cycle CPU and a 5-stage pipelined
-CPU (IF, ID, EX, MEM, WB) with forwarding, load-use stalls and branch flushes. Everything is
-done on the bits, the way the hardware does it: the ALU, the decoder, and the shift-and-add
-multiplier and restoring divider.
+a 32-bit MIPS cpu written in C++. there are two of them in here: a single-cycle one that runs one
+instruction start to finish before touching the next, and a 5-stage pipeline (IF, ID, EX, MEM, WB)
+that works on five instructions at once.
 
-It implements a subset of MIPS I, following the CE230 Computer Systems lectures (Lectures 14,
-18, 19, 21 and 22) and Patterson & Hennessy.
+it's a subset of MIPS I, built off USM's CE 230 (Computer Systems) lectures (14, 18, 19, 21 and 22)
+and Patterson & Hennessy. no `-`, `<`, `*` or `/` in the hardware parts, everything is done on the
+bits the way a real cpu would.
 
-**Live visualizer:** [mips.shrestharajeev.com.np](https://mips.shrestharajeev.com.np/)
+if you'd rather see it than read it, here's the visualizer:
+[mips.shrestharajeev.com.np](https://mips.shrestharajeev.com.np/)
 
-## The pipeline
+## the pipeline
 
-`PipelineCpu::clock()` advances all five stages by one cycle. Up to five instructions are in
-flight at once, so everything a later stage needs (control signals, register values, the ALU
-result) travels with the instruction in the pipeline registers `IF/ID`, `ID/EX`, `EX/MEM` and
-`MEM/WB`. A `valid` bit marks bubbles.
+`PipelineCpu::clock()` moves all five stages forward one cycle. since up to five instructions are
+in flight, everything a later stage needs (control signals, register values, the ALU result) rides
+along with the instruction in the pipeline registers `IF/ID`, `ID/EX`, `EX/MEM` and `MEM/WB`. a
+`valid` bit marks bubbles.
 
-- **Forwarding.** When an instruction in EX needs a register that an older instruction hasn't
-  written back yet, the value comes straight from `EX/MEM` or `MEM/WB` (newest first). This
-  covers the ALU operands, the shift amount, `sw`'s store data, and `mult`/`div`.
-- **Load-use stalls.** A value loaded by `lw` doesn't exist until MEM, so it can't be forwarded
-  to the very next instruction. The hazard unit holds the PC and `IF/ID` for one cycle and puts a
-  bubble into `ID/EX`.
-- **Branches and jumps** are resolved in EX, predicting "not taken". When one is taken, the two
-  instructions fetched behind it are flushed. There are no delay slots.
-- **Register file timing.** Write-back runs before decode within a cycle, which models "write in
-  the first half, read in the second half". Two `nop`s between dependent instructions are enough
-  even without forwarding.
-- `mfhi`, `mflo` and `jal`'s link address are chosen in EX, so forwarding handles them like
-  any other result.
+this part was hard. three things can go wrong when instructions overlap.
 
-A load-use stall, cycle by cycle (6 instructions, 11 cycles, CPI 1.83):
+an instruction can need a register that an older one hasn't written back yet. instead of waiting,
+the value gets forwarded straight from `EX/MEM` or `MEM/WB` (newest first). that covers the ALU
+operands, the shift amount, `sw`'s store data, and `mult`/`div`. `mfhi`, `mflo` and `jal`'s
+return address are picked in EX too, so they forward like anything else.
+
+a `lw` doesn't have its value until MEM, which is too late for the very next instruction. so the
+hazard unit freezes the PC and `IF/ID` for one cycle and slips a bubble into `ID/EX`.
+
+branches and jumps are decided in EX and the cpu guesses "not taken". if it guessed wrong, the two
+instructions it fetched behind the branch get flushed. no delay slots.
+
+one smaller detail: write-back runs before decode inside a cycle, which is the "write in the first
+half, read in the second half" trick from lecture. so two `nop`s between dependent instructions
+are enough even with forwarding turned off.
+
+here's a load-use stall cycle by cycle (6 instructions, 11 cycles, CPI 1.83):
 
 ```
 cycle                  0   1   2   3   4   5   6   7   8   9   10
@@ -43,29 +47,26 @@ lw   $t3, 256($zero)                   IF  ID  EX  MEM WB
 add  $t4, $t3, $t3                         IF  ID  ID  EX  MEM WB   <- waits 1 cycle for $t3
 ```
 
-## Testing against the single-cycle CPU
+## how i know the pipeline is right
 
-The single-cycle `Cpu` is the reference. Every pipeline test runs the same program on both CPUs
-and checks that every register, HI, LO and the memory words it touched end up identical. The
-tests cover forwarding with no `nop`s, load-use stalls, back-to-back branches, loops,
-`jal`/`jr`, and multiply/divide results read right away with `mfhi`/`mflo`.
+the single-cycle cpu is the answer key. every pipeline test runs the same program on both cpus and
+checks that all the registers, HI, LO and every memory word it touched come out identical. the
+tests go after the annoying cases on purpose: back-to-back dependent instructions with no `nop`s,
+load-use stalls, branches right after branches, loops, `jal`/`jr`, and reading `mfhi`/`mflo` the
+cycle after a multiply or divide.
 
-## Supported instructions
+## instructions
 
-| Format | Instructions |
-|---|---|
-| R | `add` `sub` `and` `or` `xor` `nor` `slt` `sll` `srl` `sra` `sllv` `srlv` `jr` |
-| R (HI/LO) | `mult` `multu` `div` `divu` `mfhi` `mflo` |
-| I | `addi` `slti` `andi` `ori` `lui` `lw` `sw` `beq` `bne` |
-| J | `j` `jal` |
+| Format    | Instructions                                                                  |
+| --------- | ----------------------------------------------------------------------------- |
+| R         | `add` `sub` `and` `or` `xor` `nor` `slt` `sll` `srl` `sra` `sllv` `srlv` `jr` |
+| R (HI/LO) | `mult` `multu` `div` `divu` `mfhi` `mflo`                                     |
+| I         | `addi` `slti` `andi` `ori` `lui` `lw` `sw` `beq` `bne`                        |
+| J         | `j` `jal`                                                                     |
 
-## Bit-level implementation
+## doing it on the bits
 
-The ALU and decoder work on the bits directly: subtraction and comparisons are built from
-addition, XOR and the sign bit instead of C++'s `-` and `<`, and instruction fields come out
-with shifts and masks.
-
-**Subtraction** is addition of the two's complement (invert, add one):
+subtraction is just adding the two's complement (flip the bits, add one):
 
 ```cpp
 case AluOp::Sub:
@@ -73,8 +74,9 @@ case AluOp::Sub:
     break;
 ```
 
-**Signed less-than** takes the sign bit of `a - b` and corrects it when the subtraction overflows.
-Overflow happens when `a` and `b` have different signs and the result's sign differs from `a`:
+signed less-than looks at the sign bit of `a - b`, but that's wrong when the subtraction overflows,
+so it gets corrected. overflow happens when `a` and `b` have different signs and the result's sign
+doesn't match `a`:
 
 ```cpp
 case AluOp::Slt: {
@@ -85,7 +87,7 @@ case AluOp::Slt: {
 }
 ```
 
-**Unsigned less-than** computes the borrow out of bit 31:
+unsigned less-than is the borrow out of bit 31:
 
 ```cpp
 case AluOp::Sltu: {
@@ -95,7 +97,8 @@ case AluOp::Sltu: {
 }
 ```
 
-**Arithmetic shift right** does a logical shift, then fills the vacated top bits with copies of the sign bit:
+arithmetic shift right does a normal shift, then fills the empty top bits with copies of the sign
+bit:
 
 ```cpp
 case AluOp::Sra: {
@@ -107,7 +110,7 @@ case AluOp::Sra: {
 }
 ```
 
-**Decoding** pulls each field out of the 32-bit word with a shift and a mask:
+decoding is a shift and a mask per field:
 
 ```cpp
 std::uint8_t opcode = (word >> 26) & 0x3F;   // bits 31-26
@@ -122,26 +125,26 @@ std::int32_t  imm_sext = static_cast<std::int16_t>(imm_zext);
 std::uint32_t target   = word & 0x03FFFFFF;
 ```
 
-**Multiply and divide** never use `*` or `/`. `mult`/`multu` run the refined shift-and-add
-multiplier and `div`/`divu` the restoring divider (Lecture 14), 32 iterations each, into HI and
-LO. Both can be stepped one iteration at a time (`refined_mul_step`, `refined_div_step`).
+multiply and divide don't use `*` or `/` either. `mult`/`multu` run the shift-and-add multiplier
+and `div`/`divu` run the restoring divider from lecture 14, 32 rounds each, into HI and LO. you can
+step through them one round at a time with `refined_mul_step` and `refined_div_step`.
 
-Full source: [`src/alu.cpp`](src/alu.cpp), [`src/decode.cpp`](src/decode.cpp),
-[`src/pipeline.cpp`](src/pipeline.cpp), [`src/multiplier.cpp`](src/multiplier.cpp),
+the full thing is in [`src/alu.cpp`](src/alu.cpp), [`src/decode.cpp`](src/decode.cpp),
+[`src/pipeline.cpp`](src/pipeline.cpp), [`src/multiplier.cpp`](src/multiplier.cpp) and
 [`src/divider.cpp`](src/divider.cpp).
 
-## Build and test
+## build and test
 
-Requires a C++17 compiler and CMake 3.16 or newer. No test framework: `tests/check.hpp` is a
-small harness that prints one line per check.
+you need a C++17 compiler and CMake 3.16+. there's no test framework, just a tiny harness in
+`tests/check.hpp` that prints a line per check.
 
 ```bash
 make test                    # run every unit, then list the ones that failed
-make pipeline                # run one unit (also: regfile, memory, alu, multiplier, divider, decode, control, cpu)
+make pipeline                # run one unit (also: regfile, memory, alu, multiplier, divider, decode, control, cpu, asm)
 make probe WORD=0x8E080004   # print every field decode() returns
 ```
 
-Output looks like this; a failure shows what was expected and what came back:
+when something fails it tells you what it expected and what it got:
 
 ```
 -- 2. I-type: bne $t1, $zero, -6 = 0x1520FFFA (Lecture 19, Q6) --
@@ -154,9 +157,9 @@ Output looks like this; a failure shows what was expected and what came back:
 Decode: 30 passed, 1 failed
 ```
 
-GitHub Actions (`.github/workflows/tests.yml`) runs each unit as its own job.
+GitHub Actions runs each unit as its own job (`.github/workflows/tests.yml`).
 
-## Layout
+## what's where
 
 ```
 src/
@@ -170,33 +173,62 @@ src/
   cpu.*         single-cycle CPU; step() returns a StepTrace
   pipeline.*    5-stage pipelined CPU; clock() returns a CycleTrace
   encode.hpp    helpers for hand-assembling test programs
+assembler/      the assembler, work in progress
 tests/          unit tests, one program per unit (check.hpp is the harness)
 tools/          probe_decode: command-line decoder (make probe)
 docs/           screenshots
 ```
 
-## Notes on the model
+## where it's different from real MIPS
 
-- A subset of MIPS I. Unlike real MIPS I there are no branch or load delay slots: taken branches
-  flush, and load-use hazards stall, as in Patterson & Hennessy.
-- Addresses are byte addresses. Word accesses must be 4-byte aligned. Memory is big-endian.
-- Overflow on `add`, `addi` and `sub` wraps around. The trapping forms are not modeled.
-- Divide by zero doesn't trap or crash, like real MIPS (the result is undefined).
-- Floating-point arithmetic (Lecture 18, slides 2-6) is out of scope.
+real MIPS I has branch and load delay slots. this doesn't. taken branches flush and load-use
+hazards stall, same as Patterson & Hennessy.
 
-## Visualizer
+addresses are byte addresses, word accesses have to be 4-byte aligned, and memory is big-endian.
+`add`, `addi` and `sub` wrap on overflow instead of trapping. dividing by zero doesn't crash, it
+just gives you garbage, which is also what real MIPS does.
 
-The visualizer is a separate project that runs this C++ code in the browser, compiled to
-WebAssembly. It draws only what the CPU reports each cycle: the pipelined and single-cycle
+no floating point yet. if you want to help with that, see
+[#6](https://github.com/eclipsu/tiny-mips-cpu/issues/6).
+
+## the visualizer
+
+the visualizer is its own project. it takes this exact C++, compiles it to WebAssembly and runs it
+in your browser. it doesn't fake anything, it only draws what the cpu reports each cycle: both
 datapaths, a pipeline chart, the multiplier and divider step by step, and an instruction decoder.
-Try it at [mips.shrestharajeev.com.np](https://mips.shrestharajeev.com.np/).
+
+try it at [mips.shrestharajeev.com.np](https://mips.shrestharajeev.com.np/).
 
 ![Datapath running add](docs/screenshots/datapath-add.png)
 
 ![I-type load word in the decoder](docs/screenshots/i-type-lw.png)
 
-## Next
+## what's next
 
-- An assembler (`tmas`): MIPS assembly text to machine words, with labels
-- More instructions: `srav`, `sltu`, `sltiu`, `xori`, `lb`/`sb`, `syscall`
-- A compiler for a small subset of C, and a memory-mapped screen
+my cpu can do math, logic, shifts, loops and function calls, so the plan is to stress test it with
+real programs: SHA-256, snake, game of life. writing those in raw assembly sounds like hell, so
+first comes an assembler (`tmas`, in progress), then my own small language with a compiler for it
+(`tmcc`).
+
+and what even is a cpu with no screen? so there'll be a VGA-style display too, where part of memory
+maps straight to pixels. a few more instructions on the way as well: `srav`, `sltu`, `sltiu`,
+`xori`, `lb`/`sb`, `addu`/`addiu`/`subu` and `syscall`.
+
+## want to help?
+
+please do. issues tagged
+[good first issue](https://github.com/eclipsu/tiny-mips-cpu/labels/good%20first%20issue) are small
+and self-contained, [help wanted](https://github.com/eclipsu/tiny-mips-cpu/labels/help%20wanted) is
+for the bigger stuff. drop a comment on one before you start so two people don't build the same
+thing.
+
+the only real rule is the one from the top: the cpu does its math on the bits. tests can use normal
+C++ to figure out the expected answer, that's fine.
+
+adding an instruction touches the same files every time: `src/decode.hpp` and `src/decode.cpp`
+(enum, opcode/funct, mnemonic, disassembly), `src/control.cpp` (control signals), `src/cpu.cpp`
+and `src/pipeline.cpp` (if the datapath treats it differently), then tests in `test_decode`,
+`test_control`, `test_cpu` and `test_pipeline` plus its name in `tests/names.hpp`. run
+`git show --stat 6702d9b` to see the whole thing done for `sllv`/`srlv`.
+
+make a branch, open a PR against `main`, and make sure `make test` passes. CI runs it again anyway.
