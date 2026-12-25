@@ -368,4 +368,81 @@ std::uint32_t assemble_line(const std::string& line) {
 
 }
 
+std::vector<std::uint32_t> assemble(const std::vector<std::string>& lines) {
+    std::map<std::string, std::uint32_t> labels;
+    std::uint32_t addr = 0;
+    std::uint32_t PC = 0;
+    std::vector<std::uint32_t> words;
+
+    // scan 1
+    for (const std::string& line : lines) {
+        std::vector<std::string> tokens = split_line(line);
+
+        if (tokens.empty()) {
+            continue;
+        }
+
+        if (tokens[0].back() == ':') {
+            std::string name = tokens[0].substr(0, tokens[0].size() - 1);
+            if (labels.count(name)) {
+                throw std::invalid_argument("duplicate label: \"" + name + "\" defined twice");
+            }
+            labels[name] = addr;
+            tokens.erase(tokens.begin());
+        }
+
+        
+
+        if (!tokens.empty()) {
+            addr += 4;
+        }
+    }
+
+    // scan 2, resolve
+    for (const std::string& line : lines) {
+        std::vector<std::string> tokens = split_line(line);
+        std::string word;
+
+        if (tokens.empty()) {
+            continue;
+        }
+
+        if (tokens[0].back() == ':') {
+            tokens.erase(tokens.begin());
+        }
+
+        if (tokens.empty()) {
+            continue;
+        }
+
+        auto it = labels.find(tokens.back());
+
+        if (it != labels.end()) {
+            std::uint32_t target = it->second;
+
+            if (tokens[0] == "beq" || tokens[0] == "bne") {
+                std::int32_t offset = (static_cast<std::int32_t>(target) - static_cast<std::int32_t>(PC + 4)) / 4;
+                tokens.back() = std::to_string(offset);
+            } 
+            else if (tokens[0] == "j" || tokens[0] == "jal") {
+                tokens.back() = std::to_string(target);
+            }
+        }
+
+        for (const std::string& tok : tokens) {
+            if (!word.empty()) word += " ";
+            word += tok;
+        }
+        
+        words.push_back(assemble_line(word));
+        PC += 4;
+        
+    }
+
+
+
+    return words;
+
+}
+
 }  // namespace mips

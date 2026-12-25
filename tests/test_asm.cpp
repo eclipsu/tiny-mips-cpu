@@ -42,6 +42,26 @@ static void check_word(const std::string& line, std::uint32_t want) {
     check("  and decodes back to \"" + line + "\"", disassemble(decode(got)), line);
 }
 
+using Words = std::vector<std::uint32_t>;
+using Lines = std::vector<std::string>;
+
+static std::string show_words(const Words& v) {
+    std::string s = "{";
+    for (std::size_t i = 0; i < v.size(); ++i) s += (i ? ", " : "") + hex(v[i], 8);
+    return s + "}";
+}
+
+static void check_program(const std::string& label, const Lines& lines, const Words& want) {
+    Words got;
+    try {
+        got = assemble(lines);
+    } catch (const std::exception& e) {
+        check(label, std::string("threw: ") + e.what(), show_words(want));
+        return;
+    }
+    check(label, show_words(got), show_words(want));
+}
+
 int main() {
     return run("Assembler", [] {
         section("1. Registers: by name, by number, and nothing else", [] {
@@ -331,6 +351,54 @@ int main() {
                                                  [] { assemble_line("j $ra"); });
             expect_throws<std::invalid_argument>("j with nothing", "std::invalid_argument",
                                                  [] { assemble_line("j"); });
+        });
+
+        section("20. A whole program: blank lines and comments make no words", [] {
+            check_program("two instructions with junk between them",
+                          {"addi $t0, $zero, 3", "", "   ", "# a comment", "add $t1, $t0, $t0   # double it"},
+                          {0x20080003u, 0x01084820u});
+            check_program("an empty program is no words", {}, {});
+        });
+
+        section("21. A loop: branch back to a label", [] {
+            check_program("bne back to loop is -2 (from pc + 4 = 12 back to 4)",
+                          {"addi $t0, $zero, 3",
+                           "loop:",
+                           "addi $t0, $t0, -1",
+                           "bne $t0, $zero, loop"},
+                          {0x20080003u, 0x2108FFFFu, 0x1500FFFEu});
+            check_program("label on the same line as the instruction",
+                          {"addi $t0, $zero, 3",
+                           "loop: addi $t0, $t0, -1",
+                           "bne $t0, $zero, loop"},
+                          {0x20080003u, 0x2108FFFFu, 0x1500FFFEu});
+        });
+
+        section("22. Branch forward to a label that comes later", [] {
+            check_program("beq forward to done is +2 (from pc + 4 = 4 to 12)",
+                          {"beq $t0, $zero, done",
+                           "addi $t1, $t1, 1",
+                           "addi $t1, $t1, 1",
+                           "done:",
+                           "add $t2, $t1, $t1"},
+                          {0x11000002u, 0x21290001u, 0x21290001u, 0x01295020u});
+        });
+
+        section("23. j and jal to a label (the label's address / 4)", [] {
+            check_program("jal func, then j back to main",
+                          {"main: jal func",
+                           "j main",
+                           "func: jr $ra"},
+                          {0x0C000002u, 0x08000000u, 0x03E00008u});
+        });
+
+        section("24. Label errors", [] {
+            expect_throws<std::invalid_argument>("branch to a label that doesn't exist", "std::invalid_argument",
+                                                 [] { assemble({"bne $t0, $zero, nowhere"}); });
+            expect_throws<std::invalid_argument>("the same label twice", "std::invalid_argument",
+                                                 [] { assemble({"loop:", "add $t0, $t0, $t0", "loop:", "j loop"}); });
+            expect_throws<std::invalid_argument>("a bad line still throws inside a program", "std::invalid_argument",
+                                                 [] { assemble({"add $t0, $t0, $t0", "ad $t0, $t0, $t0"}); });
         });
     });
 }
