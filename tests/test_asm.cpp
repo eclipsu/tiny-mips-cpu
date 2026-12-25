@@ -292,5 +292,45 @@ int main() {
             expect_throws<std::invalid_argument>("lw with a missing operand", "std::invalid_argument",
                                                  [] { assemble_line("lw $t0"); });
         });
+
+        section("18. beq/bne: rs, rt, offset (counted in instructions, from pc + 4)", [] {
+            check_word("beq $t0, $t1, -3", 0x1109FFFDu);
+            check_word("bne $t1, $zero, -6", 0x1520FFFAu);
+            check_word("beq $zero, $zero, 0", 0x10000000u);
+            check_word("bne $s0, $s1, 32767", 0x16117FFFu);
+
+            expect_throws<std::invalid_argument>("offset 32768 is too big (signed 16 bits)", "std::invalid_argument",
+                                                 [] { assemble_line("beq $t0, $t1, 32768"); });
+            expect_throws<std::invalid_argument>("beq with a register instead of an offset", "std::invalid_argument",
+                                                 [] { assemble_line("beq $t0, $t1, $t2"); });
+            expect_throws<std::invalid_argument>("beq with a missing operand", "std::invalid_argument",
+                                                 [] { assemble_line("beq $t0, $t1"); });
+        });
+
+        section("19. j/jal: a byte address, stored divided by 4", [] {
+            check_word("j 0x10", 0x08000004u);
+            check_word("jal 0x40", 0x0C000010u);
+            check_word("j 0x0", 0x08000000u);
+
+            std::uint32_t dec = 0;
+            try { dec = assemble_line("j 16"); } catch (...) {}
+            check("\"j 16\" is the same word as j 0x10", hex(dec, 8), hex(0x08000004u, 8));
+
+            std::uint32_t top = 0;
+            try { top = assemble_line("j 0x0FFFFFFC"); } catch (...) {}
+            check("\"j 0x0FFFFFFC\" is the biggest jump (26 bits of 1s)", hex(top, 8), hex(0x0BFFFFFFu, 8));
+
+            expect_throws<std::invalid_argument>("j 6 is an error (not a multiple of 4)", "std::invalid_argument",
+                                                 [] { assemble_line("j 6"); },
+                                                 "instructions are 4 bytes, so a jump target is always a multiple of 4");
+            expect_throws<std::invalid_argument>("j 0x10000000 is too far (doesn't fit in 26 bits after / 4)",
+                                                 "std::invalid_argument", [] { assemble_line("j 0x10000000"); });
+            expect_throws<std::invalid_argument>("j -4 is an error", "std::invalid_argument",
+                                                 [] { assemble_line("j -4"); });
+            expect_throws<std::invalid_argument>("j with a register (that's jr)", "std::invalid_argument",
+                                                 [] { assemble_line("j $ra"); });
+            expect_throws<std::invalid_argument>("j with nothing", "std::invalid_argument",
+                                                 [] { assemble_line("j"); });
+        });
     });
 }

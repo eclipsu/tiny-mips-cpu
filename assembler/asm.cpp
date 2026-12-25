@@ -218,7 +218,7 @@ std::uint32_t assemble_line(const std::string& line) {
         throw std::invalid_argument("unknown instruction \"" + name + "\"");
     }
 
-    if (tokens.size() != 4 && it->second.shape != Shape::Rs && it->second.shape != Shape::Rd && it->second.shape != Shape::RsRt && it->second.shape != Shape::RtImm) {
+    if (tokens.size() != 4 && it->second.shape != Shape::Rs && it->second.shape != Shape::Rd && it->second.shape != Shape::RsRt && it->second.shape != Shape::RtImm && it->second.shape != Shape::Target) {
         throw std::invalid_argument(name + " needs 3 registers: " + name + " rd, rs, rt");
     }
 
@@ -328,7 +328,39 @@ std::uint32_t assemble_line(const std::string& line) {
 
     }
 
+    case Shape::RsRtOff : {
+        if(tokens.size() != 4)
+            throw std::invalid_argument("too less or too many arguments");
 
+        std::uint8_t rs = parse_register(tokens[1]);
+        std::uint8_t rt = parse_register(tokens[2]);
+        std::int32_t offset = parse_number(tokens[3]);
+
+        if (offset < -32768 || offset > 32767) {
+            throw std::invalid_argument(name + " offset must be -32768 to 32767, got " + tokens[2]);
+        }
+
+        return enc_i(it->second.opcode, rs, rt, offset);
+
+    }
+
+    case Shape::Target : {
+        if(tokens.size() != 2)
+            throw std::invalid_argument("too less or too many arguments");
+
+        std::uint32_t target = parse_number(tokens[1]);
+
+        if (target < 0 || target > 0x0FFFFFFC) {
+            throw std::invalid_argument(name + " offset must be 0 to 67108863, got " + tokens[1]);
+        }
+
+        if (target & 3) {
+            throw std::invalid_argument("bad target address");
+        }
+
+        return enc_j(it->second.opcode, target / 4);
+    }
+    
 
     default:
         throw std::invalid_argument("unknown instruction\"" + name + "\"");

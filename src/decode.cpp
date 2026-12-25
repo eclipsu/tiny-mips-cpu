@@ -119,6 +119,7 @@ std::string mnemonic(Op op) {
         case Op::Sllv: return "sllv";
         case Op::Srlv: return "srlv";
         case Op::Jr:   return "jr";
+        case Op::Jal:   return "jal";
         case Op::Add:  return "add";
         case Op::Sub:  return "sub";
         case Op::And:  return "and";
