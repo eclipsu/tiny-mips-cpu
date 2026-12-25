@@ -1,8 +1,3 @@
-// Assembler tests: text in, instruction words out.
-// Run with:  make asm
-//
-// Every word is checked two ways: against the hex the lectures (and our demo programs) use,
-// and by decoding it again: disassemble(decode(word)) must give back the line we assembled.
 
 #include "asm.hpp"
 #include "check.hpp"
@@ -18,7 +13,6 @@ using namespace mips;
 
 using Tokens = std::vector<std::string>;
 
-// Shows a token list as {"add", "$t2"} in PASS / FAIL lines.
 static std::string show_tokens(const Tokens& v) {
     std::string s = "{";
     for (std::size_t i = 0; i < v.size(); ++i) s += (i ? ", \"" : "\"") + v[i] + "\"";
@@ -36,7 +30,6 @@ static void check_tokens(const std::string& line, const Tokens& want) {
     check("split \"" + line + "\"", show_tokens(got), show_tokens(want));
 }
 
-// assemble_line(line) == want, and decoding it gives the line back.
 static void check_word(const std::string& line, std::uint32_t want) {
     std::uint32_t got = 0;
     try {
@@ -89,10 +82,6 @@ int main() {
             check_tokens("   # indented comment, add $t0", {});
         });
 
-        // R-type: opcode 0, then rs, rt, rd, shamt (0 here), funct. Assembly order is rd, rs, rt.
-        //
-        //   add $t2, $t0, $t1 = 0x01095020 = 000000 01000 01001 01010 00000 100000
-        //                                    opcode  rs=8  rt=9 rd=10 shamt funct=0x20
         section("3. R-type ALU: add $t2, $t0, $t1 = 0x01095020", [] {
             check_word("add $t2, $t0, $t1", 0x01095020u);
         });
@@ -106,7 +95,6 @@ int main() {
             check_word("slt $t2, $t0, $t1", 0x0109502Au);
         });
 
-        //   add $s0, $a0, $ra = 000000 00100 11111 10000 00000 100000 = 0x009F8020
         section("5. Other registers, and the field order is rd, rs, rt", [] {
             check_word("add $s0, $a0, $ra", 0x009F8020u);
             std::uint32_t by_number = 0;

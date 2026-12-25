@@ -15,15 +15,15 @@ namespace {
 enum class Shape {
     RdRsRt,     // add  rd, rs, rt        and, or, xor, nor, slt, sub
     RdRtShamt,  // sll  rd, rt, 4         srl, sra
-    RdRtRs,     // sllv rd, rt, rs        srlv           (the amount register comes last)
+    RdRtRs,     // sllv rd, rt, rs        srlv
     Rs,         // jr   rs
     RsRt,       // mult rs, rt            multu, div, divu
     Rd,         // mfhi rd                mflo
     RtRsImm,    // addi rt, rs, -6        slti, andi, ori
     RtImm,      // lui  rt, 0x1234
     RtOffRs,    // lw   rt, 4(rs)         sw
-    RsRtOff,    // beq  rs, rt, -3        bne            (offset in instructions, from PC + 4)
-    Target,     // j    2                 jal            (address / 4)
+    RsRtOff,    // beq  rs, rt, -3        bne
+    Target,     // j    2                 jal
 };
 
 struct InstrInfo {

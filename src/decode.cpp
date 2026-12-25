@@ -168,7 +168,7 @@ std::string disassemble(const Instruction& inst) {
                           std::to_string(inst.shamt);
                     break;
 
-                // rd, rt, rs (the amount register comes last)
+                // rd, rt, rs
                 case Op::Sllv:
                 case Op::Srlv:
                     dis = name + " " +

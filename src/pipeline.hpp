@@ -20,9 +20,6 @@ struct IfId {
 };
 
 // ID/EX
-// Carrying the whole decoded Instruction and ControlSignals is a simulator shortcut: real hardware
-// carries only the fields and signals still needed. Keep the shortcut, but for each field below,
-// write in a comment which later stage uses it.
 struct IdEx {
     bool valid = false;
     std::uint32_t pc = 0;
@@ -65,10 +62,9 @@ struct CycleTrace {
     // Which instruction was in each stage during this cycle.
     Slot if_stage, id_stage, ex_stage, mem_stage, wb_stage;
 
-    bool stall = false;  // this cycle: ID held its instruction because of a lw (load-use)
-    bool flush = false;  // this cycle: EX found a taken branch or a jump
+    bool stall = false;
+    bool flush = false;
 
-    // TODO (milestone 2): forward_a / forward_b sources.
 };
 
 // 5-stage pipelined MIPS CPU. Each call to clock() advances every stage by one cycle.

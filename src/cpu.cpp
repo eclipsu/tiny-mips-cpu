@@ -14,7 +14,6 @@ bool is_shift(Op op) {
     return op == Op::Srl || op == Op::Sll || op == Op::Sra; 
 }
 
-// sllv / srlv: shift rt by the amount in rs instead of shamt.
 bool is_variable_shift(Op op) {
     return op == Op::Sllv || op == Op::Srlv;
 }
@@ -67,7 +66,7 @@ StepTrace Cpu::step() {
 
     if (is_variable_shift(trace.inst.op)) {
         a = trace.rt_value;
-        b = trace.rs_value;  // the ALU keeps only the low 5 bits
+        b = trace.rs_value;
     }
 
     if (trace.inst.op == Op::Lui) {
