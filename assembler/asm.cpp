@@ -190,14 +190,9 @@ std::uint32_t assemble_line(const std::string& line) {
         throw std::invalid_argument("empty line: no instruction");
     }
 
-    static const std::map<std::string, std::uint8_t> kRType = {
-        {"add", 0x20}, {"sub", 0x22}, {"and", 0x24}, {"or", 0x25},
-        {"xor", 0x26}, {"nor", 0x27}, {"slt", 0x2A},
-    };
-
     const std::string& name = tokens[0];
-    auto it = kRType.find(name);
-    if (it == kRType.end()) {
+    auto it = kInstructions.find(name);
+    if (it == kInstructions.end()) {
         throw std::invalid_argument("unknown instruction \"" + name + "\"");
     }
 
@@ -205,11 +200,37 @@ std::uint32_t assemble_line(const std::string& line) {
         throw std::invalid_argument(name + " needs 3 registers: " + name + " rd, rs, rt");
     }
 
-    std::uint8_t rd = parse_register(tokens[1]);
-    std::uint8_t rs = parse_register(tokens[2]);
-    std::uint8_t rt = parse_register(tokens[3]);
+    switch (it->second.shape)
+    {
+    case Shape::RdRsRt: {
+        std::uint8_t rd = parse_register(tokens[1]);
+        std::uint8_t rs = parse_register(tokens[2]);
+        std::uint8_t rt = parse_register(tokens[3]);
+        return enc_r(it->second.funct, rs, rt, rd);
+    }
 
-    return enc_r(it->second, rs, rt, rd);
+    case Shape::RtRsImm : {
+        std::uint8_t rt = parse_register(tokens[1]);
+        std::uint8_t rs = parse_register(tokens[2]);
+        std::int32_t imm = parse_number(tokens[3]);
+
+        bool is_unsigned = (name == "andi" || name == "ori");
+        if (is_unsigned) {
+            if (imm < 0 || imm > 65535) {
+                throw std::invalid_argument(name + " immediate must be 0 to 65535, got " + tokens[3]);
+            }
+        } else {
+            if (imm < -32768 || imm > 32767) {
+                throw std::invalid_argument(name + " immediate must be -32768 to 32767, got " + tokens[3]);
+            }
+        }
+
+        return enc_i(it->second.opcode, rs, rt, imm);
+    }
+    default:
+        throw std::invalid_argument("unknown instruction \"" + name + "\"");
+    }
+
 }
 
 }  // namespace mips

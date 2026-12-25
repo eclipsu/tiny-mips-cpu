@@ -156,5 +156,35 @@ int main() {
                                                  [] { parse_number("99999999999"); },
                                                  "stoi throws std::out_of_range here, not invalid_argument");
         });
+
+        section("8. I-type arithmetic: rt, rs, imm", [] {
+            check_word("addi $t0, $zero, 5", 0x20080005u);
+            check_word("addi $t0, $t0, -6", 0x2108FFFAu);
+            check_word("addi $t0, $t0, 32767", 0x21087FFFu);
+            check_word("addi $t0, $t0, -32768", 0x21088000u);
+            check_word("slti $t1, $t0, 10", 0x2909000Au);
+            check_word("andi $t2, $t0, 255", 0x310A00FFu);
+            check_word("ori $t0, $zero, 65535", 0x3408FFFFu);
+
+            std::uint32_t hex_imm = 0;
+            try { hex_imm = assemble_line("addi $t0, $t0, 0x10"); } catch (...) {}
+            check("\"addi $t0, $t0, 0x10\" is the same word as 16", hex(hex_imm, 8), hex(0x21080010u, 8));
+        });
+
+        section("9. Immediates have to fit in 16 bits", [] {
+            expect_throws<std::invalid_argument>("addi 32768 is too big (signed: -32768..32767)", "std::invalid_argument",
+                                                 [] { assemble_line("addi $t0, $t0, 32768"); });
+            expect_throws<std::invalid_argument>("addi -32769 is too small", "std::invalid_argument",
+                                                 [] { assemble_line("addi $t0, $t0, -32769"); });
+            expect_throws<std::invalid_argument>("ori -1 is an error (unsigned: 0..65535)", "std::invalid_argument",
+                                                 [] { assemble_line("ori $t0, $t0, -1"); },
+                                                 "andi/ori zero-extend, so negative makes no sense");
+            expect_throws<std::invalid_argument>("ori 65536 is too big", "std::invalid_argument",
+                                                 [] { assemble_line("ori $t0, $t0, 65536"); });
+            expect_throws<std::invalid_argument>("addi with a register instead of a number", "std::invalid_argument",
+                                                 [] { assemble_line("addi $t0, $t0, $t1"); });
+            expect_throws<std::invalid_argument>("addi with a missing operand", "std::invalid_argument",
+                                                 [] { assemble_line("addi $t0, $t0"); });
+        });
     });
 }
