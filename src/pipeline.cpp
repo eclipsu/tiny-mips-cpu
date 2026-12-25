@@ -13,7 +13,6 @@ bool is_shift(Op op) {
     return op == Op::Srl || op == Op::Sll || op == Op::Sra; 
 }
 
-// sllv / srlv: shift rt by the amount in rs instead of shamt.
 bool is_variable_shift(Op op) {
     return op == Op::Sllv || op == Op::Srlv;
 }
@@ -69,8 +68,6 @@ CycleTrace PipelineCpu::clock() {
         next_if_id = fetch();
     }
 
-    // Report what the hazard hardware did (for the UI). A flush wins over a stall,
-    // same as the if/else above.
     trace.flush = redirect_;
     trace.stall = stall && !redirect_;
 
@@ -84,7 +81,7 @@ CycleTrace PipelineCpu::clock() {
     return trace;
 }
 
-// IF: worked example.
+// IF
 IfId PipelineCpu::fetch() {
     IfId out;
     out.valid = true;
@@ -149,8 +146,8 @@ ExMem PipelineCpu::execute(const IdEx& in) {
     }
 
     if (is_variable_shift(in.inst.op)) {
-        a = rt_value;  // both forwarded, so a value computed just before is used
-        b = rs_value;  // the ALU keeps only the low 5 bits
+        a = rt_value;
+        b = rs_value;
     }
 
     if (in.inst.op == Op::Lui) {

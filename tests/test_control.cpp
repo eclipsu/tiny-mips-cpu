@@ -116,8 +116,6 @@ int main() {
             check("mflo: HiLoWrite = 0", lo.hilo_write, false);
         });
 
-        // Same signals as sll / srl: only where the amount comes from differs, and that is
-        // the datapath's job (the shift-amount mux), not a control signal here.
         section("7d. sllv / srlv: R-type ALU, shifts like sll / srl", [] {
             ControlSignals l = control_for(Op::Sllv);
             check("sllv: RegWrite = 1", l.reg_write, true);

@@ -94,12 +94,6 @@ int main() {
             check("disassembles", disassemble(i), std::string("sll $t0, $t1, 4"));
         });
 
-        // sllv / srlv: like sll / srl, but the amount is in a register (rs), not in shamt.
-        // The value to shift is rt, same as sll. Assembly order is rd, rt, rs.
-        //
-        //   0x01285004 = 000000 01001 01000 01010 00000 000100
-        //                opcode  rs    rt    rd   shamt funct
-        //                   0     9     8    10     0   0x04 = sllv
         section("5b. Variable shifts: sllv $t2, $t0, $t1 = 0x01285004, srlv = 0x01285006", [] {
             Instruction l = decode(0x01285004u);
             check("sllv: op", l.op, Op::Sllv, "opcode 0 + funct 0x04 is sllv");

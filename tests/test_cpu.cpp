@@ -22,7 +22,6 @@ constexpr std::uint8_t kFunctMult = 0x18, kFunctMultu = 0x19, kFunctMfhi = 0x10,
 constexpr std::uint8_t kFunctDiv = 0x1A, kFunctDivu = 0x1B;
 constexpr std::uint8_t kFunctSllv = 0x04, kFunctSrlv = 0x06;
 
-// sllv / srlv rd, rt, rs: shift rt by the low 5 bits of rs.
 static std::uint32_t sllv(std::uint8_t rd, std::uint8_t rt, std::uint8_t rs) { return enc_r(kFunctSllv, rs, rt, rd); }
 static std::uint32_t srlv(std::uint8_t rd, std::uint8_t rt, std::uint8_t rs) { return enc_r(kFunctSrlv, rs, rt, rd); }
 

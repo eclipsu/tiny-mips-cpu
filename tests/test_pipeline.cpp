@@ -1,8 +1,3 @@
-// Pipelined CPU tests. Run with:  make pipeline
-//
-// The single-cycle Cpu is the reference model: a program must leave the same registers and
-// memory behind on both CPUs. Milestone 1 has no hazard handling, so dependent instructions
-// are separated by nops by hand.
 
 #include "check.hpp"
 #include "cpu.hpp"
@@ -21,10 +16,6 @@ constexpr std::uint8_t kOpAddi = 8, kOpLw = 35, kOpSw = 43;
 constexpr std::uint8_t kFunctAdd = 0x20;
 constexpr std::uint32_t kNop = 0;  // sll $zero, $zero, 0
 
-// Runs a straight-line program (no branches or jumps) on both CPUs: Cpu for one step per
-// instruction, PipelineCpu for one cycle per instruction plus 4 to drain the pipeline, plus
-// `stalls` extra cycles for each bubble the hazard unit inserts.
-// Then checks that every register, and each address in `addrs`, is the same.
 static void matches_reference(const std::vector<std::uint32_t>& program,
                               const std::vector<std::uint32_t>& addrs = {},
                               std::size_t stalls = 0) {
@@ -47,9 +38,6 @@ static void matches_reference(const std::vector<std::uint32_t>& program,
     check("LO matches Cpu", pipe.lo(), ref.lo());
 }
 
-// Like matches_reference, for programs with branches and jumps. Cpu steps until its PC reaches
-// the end of the program. PipelineCpu gets 3 cycles per instruction Cpu ran (each one costs at
-// most 1 cycle plus 2 for a flush) plus 4 to drain; past the end, memory is zeros, i.e. nops.
 static void matches_reference_branching(const std::vector<std::uint32_t>& program,
                                         const std::vector<std::uint32_t>& addrs = {}) {
     Cpu ref(4096);
@@ -104,8 +92,6 @@ int main() {
         });
 
         section("3. addi, add, sw, lw with nops between dependent instructions", [] {
-            // TODO: 3 nops always works. Once you've answered the question in
-            // PipelineCpu::clock(), how many are really needed? Add a section that proves it.
             matches_reference({
                 enc_i(kOpAddi, kZero, kT0, 5),    // addi $t0, $zero, 5
                 enc_i(kOpAddi, kZero, kT1, 7),    // addi $t1, $zero, 7
@@ -118,9 +104,6 @@ int main() {
         });
 
         section("4. Two nops are enough (WB writes before ID reads in the same cycle)", [] {
-            // addi writes $t1 in WB in the same cycle that add reads it in ID. That works
-            // because clock() runs write_back() before decode_stage(): the register file is
-            // written in the first half of the cycle and read in the second half.
             matches_reference({
                 enc_i(kOpAddi, kZero, kT0, 5),    // addi $t0, $zero, 5
                 enc_i(kOpAddi, kZero, kT1, 7),    // addi $t1, $zero, 7
@@ -133,8 +116,6 @@ int main() {
         });
 
         section("5. Forwarding: add right after addi, no nops", [] {
-            // Milestone 2. Without forwarding, add reads $t0 and $t1 in ID before the
-            // addi instructions have written them in WB.
             matches_reference({
                 enc_i(kOpAddi, kZero, kT0, 5),    // addi $t0, $zero, 5
                 enc_i(kOpAddi, kZero, kT1, 7),    // addi $t1, $zero, 7
@@ -143,8 +124,6 @@ int main() {
         });
 
         section("6. Forwarding: sw stores a value computed right before it", [] {
-            // sw reads $t2 as its store data (rt), not as an ALU input. The forwarded
-            // value must reach MEM too, not only the ALU.
             matches_reference({
                 enc_i(kOpAddi, kZero, kT0, 5),    // addi $t0, $zero, 5
                 enc_i(kOpAddi, kZero, kT1, 7),    // addi $t1, $zero, 7
@@ -154,9 +133,6 @@ int main() {
         });
 
         section("7. Load-use: add right after lw stalls one cycle", [] {
-            // lw has its data only at the end of MEM, too late to forward into add's EX in
-            // the same cycle. The hazard unit holds add in ID for one cycle (1 stall), then
-            // forwards lw's data from MEM/WB.
             matches_reference({
                 enc_i(kOpAddi, kZero, kT2, 12),   // addi $t2, $zero, 12
                 enc_i(kOpSw, kZero, kT2, 0x100),  // sw   $t2, 0x100($zero)
@@ -183,7 +159,6 @@ int main() {
         });
 
         section("9. Forwarding from mfhi / mflo, right after mult", [] {
-            // mfhi and mflo read HI/LO in EX, so their result can be forwarded like an ALU result.
             constexpr std::uint8_t kFunctMult = 0x18, kFunctMfhi = 0x10, kFunctMflo = 0x12;
             constexpr std::uint8_t kS0 = 16;
             matches_reference({
@@ -316,7 +291,5 @@ int main() {
             check("$t2 = 1 << 8 = 256", pipe.regs().read(kT2), 256u);
         });
 
-        // TODO: shifts, lui, ori/andi (zero-extend), slt, mult/div + mfhi/mflo.
-        // TODO: a bubble writes nothing (a bubble in WB must not touch $zero..$ra).
     });
 }
