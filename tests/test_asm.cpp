@@ -215,5 +215,82 @@ int main() {
             expect_throws<std::invalid_argument>("sllv with a missing operand", "std::invalid_argument",
                                                  [] { assemble_line("sllv $t0, $t1"); });
         });
+
+        section("12. jr: just rs", [] {
+            check_word("jr $ra", 0x03E00008u);
+            check_word("jr $t0", 0x01000008u);
+
+            expect_throws<std::invalid_argument>("jr with no register", "std::invalid_argument",
+                                                 [] { assemble_line("jr"); });
+            expect_throws<std::invalid_argument>("jr with two registers", "std::invalid_argument",
+                                                 [] { assemble_line("jr $ra, $t0"); });
+        });
+
+        section("13. mult/div: rs, rt (the answer goes to HI and LO)", [] {
+            check_word("mult $t0, $t1", 0x01090018u);
+            check_word("multu $t0, $t1", 0x01090019u);
+            check_word("div $s0, $s1", 0x0211001Au);
+            check_word("divu $t0, $t1", 0x0109001Bu);
+
+            expect_throws<std::invalid_argument>("mult with one register", "std::invalid_argument",
+                                                 [] { assemble_line("mult $t0"); });
+            expect_throws<std::invalid_argument>("mult with three registers", "std::invalid_argument",
+                                                 [] { assemble_line("mult $t0, $t1, $t2"); },
+                                                 "real MIPS mult has no rd, the result goes to HI/LO");
+        });
+
+        section("14. mfhi/mflo: just rd", [] {
+            check_word("mfhi $t2", 0x00005010u);
+            check_word("mflo $s0", 0x00008012u);
+
+            expect_throws<std::invalid_argument>("mfhi with no register", "std::invalid_argument",
+                                                 [] { assemble_line("mfhi"); });
+            expect_throws<std::invalid_argument>("mflo with two registers", "std::invalid_argument",
+                                                 [] { assemble_line("mflo $t0, $t1"); });
+        });
+
+        section("15. lui: rt, imm (unsigned 16 bits)", [] {
+            check_word("lui $t0, 4097", 0x3C081001u);
+            check_word("lui $at, 65535", 0x3C01FFFFu);
+
+            std::uint32_t hex_imm = 0;
+            try { hex_imm = assemble_line("lui $t0, 0x1001"); } catch (...) {}
+            check("\"lui $t0, 0x1001\" is the same word as 4097", hex(hex_imm, 8), hex(0x3C081001u, 8));
+
+            expect_throws<std::invalid_argument>("lui -1 is an error (0..65535)", "std::invalid_argument",
+                                                 [] { assemble_line("lui $t0, -1"); });
+            expect_throws<std::invalid_argument>("lui 65536 is too big", "std::invalid_argument",
+                                                 [] { assemble_line("lui $t0, 65536"); });
+            expect_throws<std::invalid_argument>("lui with a missing number", "std::invalid_argument",
+                                                 [] { assemble_line("lui $t0"); });
+            expect_throws<std::invalid_argument>("lui with a register instead of a number", "std::invalid_argument",
+                                                 [] { assemble_line("lui $t0, $t1"); });
+        });
+
+        section("16. lw/sw: rt, offset(rs)", [] {
+            check_word("lw $t0, 4($s0)", 0x8E080004u);
+            check_word("sw $t2, 256($zero)", 0xAC0A0100u);
+            check_word("lw $ra, -4($sp)", 0x8FBFFFFCu);
+            check_word("lw $t0, 0($t1)", 0x8D280000u);
+
+            std::uint32_t hex_off = 0;
+            try { hex_off = assemble_line("lw $t0, 0x10($s0)"); } catch (...) {}
+            check("\"lw $t0, 0x10($s0)\" is the same word as 16($s0)", hex(hex_off, 8), hex(0x8E080010u, 8));
+        });
+
+        section("17. lw/sw errors", [] {
+            expect_throws<std::invalid_argument>("no parentheses: \"lw $t0, 4\"", "std::invalid_argument",
+                                                 [] { assemble_line("lw $t0, 4"); });
+            expect_throws<std::invalid_argument>("missing ): \"lw $t0, 4($s0\"", "std::invalid_argument",
+                                                 [] { assemble_line("lw $t0, 4($s0"); });
+            expect_throws<std::invalid_argument>("bad register inside: \"lw $t0, 4(t0)\"", "std::invalid_argument",
+                                                 [] { assemble_line("lw $t0, 4(t0)"); });
+            expect_throws<std::invalid_argument>("bad offset: \"lw $t0, abc($s0)\"", "std::invalid_argument",
+                                                 [] { assemble_line("lw $t0, abc($s0)"); });
+            expect_throws<std::invalid_argument>("offset 32768 is too big (signed 16 bits)", "std::invalid_argument",
+                                                 [] { assemble_line("lw $t0, 32768($s0)"); });
+            expect_throws<std::invalid_argument>("lw with a missing operand", "std::invalid_argument",
+                                                 [] { assemble_line("lw $t0"); });
+        });
     });
 }

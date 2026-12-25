@@ -196,7 +196,7 @@ std::uint32_t assemble_line(const std::string& line) {
         throw std::invalid_argument("unknown instruction \"" + name + "\"");
     }
 
-    if (tokens.size() != 4) {
+    if (tokens.size() != 4 && it->second.shape != Shape::Rs && it->second.shape != Shape::Rd && it->second.shape != Shape::RsRt && it->second.shape != Shape::RtImm) {
         throw std::invalid_argument(name + " needs 3 registers: " + name + " rd, rs, rt");
     }
 
@@ -249,6 +249,48 @@ std::uint32_t assemble_line(const std::string& line) {
 
         return enc_r(it->second.funct, rs, rt, rd);
     }
+
+    case Shape::Rs : {
+        if(tokens.size() != 2)
+            throw std::invalid_argument("too less or too many arguments");
+        std::uint8_t rs = parse_register(tokens[1]);
+        return enc_r(it->second.funct, rs, 0, 0);
+    }
+
+    case Shape::Rd : {
+        if(tokens.size() != 2)
+            throw std::invalid_argument("too less or too many arguments");
+        std::uint8_t rd = parse_register(tokens[1]);
+        return enc_r(it->second.funct, 0, 0, rd);
+
+    }
+
+    case Shape::RsRt : {
+        if(tokens.size() != 3)
+            throw std::invalid_argument("too less or too many arguments");
+
+        std::uint8_t rs = parse_register(tokens[1]);
+        std::uint8_t rt = parse_register(tokens[2]);
+        return enc_r(it->second.funct, rs, rt, 0);
+
+    }
+
+    case Shape::RtImm : {
+        if(tokens.size() != 3)
+            throw std::invalid_argument("too less or too many arguments");
+
+        std::uint8_t rt = parse_register(tokens[1]);
+        std::uint32_t imm = parse_number(tokens[2]);
+
+        if (imm < 0 || imm > 65535) {
+            throw std::invalid_argument(name + " immediate must be 0 to 65535, got " + tokens[3]);
+        }
+
+        return enc_i(it->second.opcode, 0, rt, imm);
+        
+    }
+
+
 
     default:
         throw std::invalid_argument("unknown instruction\"" + name + "\"");
