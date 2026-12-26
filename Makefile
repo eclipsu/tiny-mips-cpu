@@ -3,7 +3,9 @@
 #   make test      run every unit's tests, then print which units failed
 #   make probe     print what decode() returns for WORD=0x... (default 0x2237FFF1)
 #   make probe-asm run one line through the assembler, LINE='add $t2, $t0, $t1'
+#   make probe-run run a .s file on both CPUs and print the registers, FILE=prog.s
 #   make tmas      build the assembler into build/tmas
+#   make tmrun     build the runner into build/tmrun
 #   make clean     delete the build directory
 
 SHELL := /bin/bash
@@ -11,7 +13,7 @@ SHELL := /bin/bash
 BUILD := build
 UNITS := regfile memory alu multiplier divider decode control cpu pipeline asm
 
-.PHONY: all test clean configure probe probe-asm tmas $(UNITS)
+.PHONY: all test clean configure probe probe-asm probe-run tmas tmrun $(UNITS)
 
 all: test
 
@@ -44,9 +46,17 @@ probe-asm: configure
 	@cmake --build $(BUILD) --target probe_asm > $(BUILD)/build_probe_asm.log 2>&1 || (cat $(BUILD)/build_probe_asm.log; exit 1)
 	@./$(BUILD)/probe_asm '$(value LINE)'
 
+probe-run: configure
+	@cmake --build $(BUILD) --target probe_run > $(BUILD)/build_probe_run.log 2>&1 || (cat $(BUILD)/build_probe_run.log; exit 1)
+	@./$(BUILD)/probe_run '$(value FILE)'
+
 tmas: configure
 	@cmake --build $(BUILD) --target tmas > $(BUILD)/build_tmas.log 2>&1 || (cat $(BUILD)/build_tmas.log; exit 1)
 	@echo "built $(BUILD)/tmas"
+
+tmrun: configure
+	@cmake --build $(BUILD) --target tmrun > $(BUILD)/build_tmrun.log 2>&1 || (cat $(BUILD)/build_tmrun.log; exit 1)
+	@echo "built $(BUILD)/tmrun"
 
 clean:
 	rm -rf $(BUILD)

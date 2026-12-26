@@ -57,5 +57,14 @@ target_include_directories(probe_decode PRIVATE src)
 add_executable(probe_asm EXCLUDE_FROM_ALL tools/probe_asm.cpp assembler/asm.cpp src/decode.cpp src/regfile.cpp)
 target_include_directories(probe_asm PRIVATE src assembler)
 
+add_executable(probe_run EXCLUDE_FROM_ALL tools/probe_run.cpp assembler/asm.cpp src/memory.cpp src/regfile.cpp
+               src/alu.cpp src/multiplier.cpp src/divider.cpp src/decode.cpp src/control.cpp src/cpu.cpp
+               src/pipeline.cpp)
+target_include_directories(probe_run PRIVATE src assembler)
+
+add_executable(tmrun EXCLUDE_FROM_ALL runner/tmrun.cpp src/memory.cpp src/regfile.cpp src/alu.cpp
+               src/multiplier.cpp src/divider.cpp src/decode.cpp src/control.cpp src/cpu.cpp src/pipeline.cpp)
+target_include_directories(tmrun PRIVATE src)
+
 add_executable(tmas EXCLUDE_FROM_ALL assembler/tmas.cpp assembler/asm.cpp src/decode.cpp src/regfile.cpp)
 target_include_directories(tmas PRIVATE src assembler)
