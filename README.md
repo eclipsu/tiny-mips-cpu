@@ -163,60 +163,49 @@ GitHub Actions runs each unit as its own job (`.github/workflows/tests.yml`).
 
 ## the assembler
 
-`tmas` takes a `.s` file and spits out one hex word per line.
+`tmas` takes a `.s` file and spits out one hex word per line. build it (and `tmrun`) with
+`make tmas tmrun`.
 
-```bash
-make tmas
-./build/tmas examples/sum.s -o sum.hex
-```
+![tmas assembling factorial.s](docs/screenshots/tmas.png)
 
 ```
                                      address   word
-# sum 1..10 into $t1
-        addi $t0, $zero, 10          0x00      2008000a
-        addi $t1, $zero, 0           0x04      20090000
+        addi  $a0, $zero, 12         0x00      2004000c
+        addi  $v0, $zero, 1          0x04      20020001
+        addi  $t0, $zero, 2          0x08      20080002
 loop:
-        add  $t1, $t1, $t0           0x08      01284820
-        addi $t0, $t0, -1            0x0c      2108ffff
-        bne  $t0, $zero, loop        0x10      1500fffd
-        sw   $t1, 256($zero)         0x14      ac090100
+        slt   $t1, $a0, $t0          0x0c      0088482a
+        bne   $t1, $zero, done       0x10      15200004
+        mult  $v0, $a0               0x14      00440018
+        mflo  $v0                    0x18      00001012
+        addi  $a0, $a0, -1           0x1c      2084ffff
+        j     loop                   0x20      08000003
+done:                                0x24
 ```
 
-it does two passes because of labels. `bne` up there can't be encoded until you know where `loop`
-is, and a label could just as well be further down. pass one just counts addresses and saves where
-each label is. pass two swaps the label for a number and encodes the line. for `bne` that's
-`(0x08 - (0x10 + 4)) / 4 = -3`, which is the `fffd`.
+it does two passes because of labels. `bne` up there jumps to `done`, which is further down, so it
+can't be encoded until the assembler has seen the whole file. pass one just counts addresses and
+saves where each label is. pass two swaps the label for a number and encodes the line. for `bne`
+that's `(0x24 - (0x10 + 4)) / 4 = 4`, the `0004` at the end of `15200004`. `j loop` is just
+`0x0c / 4 = 3`.
 
 it also yells at you for stuff like `$t99`, `addi` with a number that doesn't fit in 16 bits, or
 `j` to an address that isn't a multiple of 4.
 
 ## running programs
 
-`tmrun` loads the hex into the pipelined cpu at address 0 and runs it.
+`tmrun` loads the hex into the pipelined cpu at address 0 and runs it. 12! = 479001600 ends up in
+`$v0` (and `lo`, since that's where `mult` put it). i put 12 there bc 13! overflows in 32 bit.
 
-```bash
-make tmrun
-./build/tmrun sum.hex
-```
+![tmrun running fact.hex](docs/screenshots/tmrun.png)
 
-```
-run
-  file      sum.hex
-  loaded    6 words
-  executed  33 instructions
-  cycles    55
-  stalls    0
-  flushes   9
-  CPI       1.67
+`-v` prints every cycle. you can watch `j loop` hit EX at cycle 11, flush the two instructions
+fetched behind it, and start the loop again. `-m` dumps memory.
 
-registers
-  $zero 0x00000000           0      $s0   0x00000000           0
-  ...
-  $t1   0x00000037          55      $t9   0x00000000           0
-```
+![tmrun -v trace](docs/screenshots/tmrun-trace.png)
 
-`-v` prints every cycle, `-m` dumps memory, `--max-cycles` is for when you wrote an infinite loop.
-there's no halt instruction yet so it just stops when the pc runs off the end.
+`--max-cycles` is for when you wrote an infinite loop. there's no halt instruction yet so it just
+stops when the pc runs off the end.
 
 ## what's where
 
