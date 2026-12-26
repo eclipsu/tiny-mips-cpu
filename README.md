@@ -142,6 +142,8 @@ you need a C++17 compiler and CMake 3.16+. there's no test framework, just a tin
 make test                    # run every unit, then list the ones that failed
 make pipeline                # run one unit (also: regfile, memory, alu, multiplier, divider, decode, control, cpu, asm)
 make probe WORD=0x8E080004   # print every field decode() returns
+make probe-asm LINE='lw $t0, 4($s0)'   # show what the assembler does with one line
+make probe-run FILE=examples/sum.s     # run a .s file on both cpus and compare the registers
 ```
 
 when something fails it tells you what it expected and what it got:
@@ -159,6 +161,63 @@ Decode: 30 passed, 1 failed
 
 GitHub Actions runs each unit as its own job (`.github/workflows/tests.yml`).
 
+## the assembler
+
+`tmas` takes a `.s` file and spits out one hex word per line.
+
+```bash
+make tmas
+./build/tmas examples/sum.s -o sum.hex
+```
+
+```
+                                     address   word
+# sum 1..10 into $t1
+        addi $t0, $zero, 10          0x00      2008000a
+        addi $t1, $zero, 0           0x04      20090000
+loop:
+        add  $t1, $t1, $t0           0x08      01284820
+        addi $t0, $t0, -1            0x0c      2108ffff
+        bne  $t0, $zero, loop        0x10      1500fffd
+        sw   $t1, 256($zero)         0x14      ac090100
+```
+
+it does two passes because of labels. `bne` up there can't be encoded until you know where `loop`
+is, and a label could just as well be further down. pass one just counts addresses and saves where
+each label is. pass two swaps the label for a number and encodes the line. for `bne` that's
+`(0x08 - (0x10 + 4)) / 4 = -3`, which is the `fffd`.
+
+it also yells at you for stuff like `$t99`, `addi` with a number that doesn't fit in 16 bits, or
+`j` to an address that isn't a multiple of 4.
+
+## running programs
+
+`tmrun` loads the hex into the pipelined cpu at address 0 and runs it.
+
+```bash
+make tmrun
+./build/tmrun sum.hex
+```
+
+```
+run
+  file      sum.hex
+  loaded    6 words
+  executed  33 instructions
+  cycles    55
+  stalls    0
+  flushes   9
+  CPI       1.67
+
+registers
+  $zero 0x00000000           0      $s0   0x00000000           0
+  ...
+  $t1   0x00000037          55      $t9   0x00000000           0
+```
+
+`-v` prints every cycle, `-m` dumps memory, `--max-cycles` is for when you wrote an infinite loop.
+there's no halt instruction yet so it just stops when the pc runs off the end.
+
 ## what's where
 
 ```
@@ -173,9 +232,11 @@ src/
   cpu.*         single-cycle CPU; step() returns a StepTrace
   pipeline.*    5-stage pipelined CPU; clock() returns a CycleTrace
   encode.hpp    helpers for hand-assembling test programs
-assembler/      the assembler, work in progress
+assembler/      tmas, the assembler (asm.cpp does the work, tmas.cpp is the command)
+runner/         tmrun, loads a hex file into the pipeline and runs it
+examples/       .s programs to try
 tests/          unit tests, one program per unit (check.hpp is the harness)
-tools/          probe_decode: command-line decoder (make probe)
+tools/          probes for debugging: decode a word, assemble a line, run a .s on both cpus
 docs/           screenshots
 ```
 
@@ -206,9 +267,9 @@ try it at [mips.shrestharajeev.com.np](https://mips.shrestharajeev.com.np/).
 ## what's next
 
 my cpu can do math, logic, shifts, loops and function calls, so the plan is to stress test it with
-real programs: SHA-256, snake, game of life. writing those in raw assembly sounds like hell, so
-first comes an assembler (`tmas`, in progress), then my own small language with a compiler for it
-(`tmcc`).
+real programs: SHA-256, snake, game of life. the assembler (`tmas`) is done, but writing those in
+raw assembly still sounds like hell, so next is my own small language with a compiler for it
+(`tmcc`) that spits out `.s` for `tmas`.
 
 and what even is a cpu with no screen? so there'll be a VGA-style display too, where part of memory
 maps straight to pixels. a few more instructions on the way as well: `srav`, `sltu`, `sltiu`,
