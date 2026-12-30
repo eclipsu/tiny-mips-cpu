@@ -48,6 +48,8 @@ if(MIPS_BUILD_TESTS)
                               src/decode.cpp src/control.cpp src/cpu.cpp src/pipeline.cpp)
     mips_unit_test(asm        assembler/asm.cpp src/regfile.cpp src/decode.cpp)
     target_include_directories(test_asm PRIVATE assembler)
+    mips_unit_test(tokenizer  compiler/tokenizer.cpp)
+    target_include_directories(test_tokenizer PRIVATE compiler)
 endif()
 
 # Debug tool: print every field decode() returns for one word. `make probe WORD=0x...`
