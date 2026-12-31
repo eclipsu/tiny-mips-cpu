@@ -11,7 +11,7 @@
 SHELL := /bin/bash
 
 BUILD := build
-UNITS := regfile memory alu multiplier divider decode control cpu pipeline asm
+UNITS := regfile memory alu multiplier divider fpu decode control cpu pipeline asm
 
 .PHONY: all test clean configure probe probe-asm probe-run tmas tmrun $(UNITS)
 
