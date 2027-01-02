@@ -1,6 +1,7 @@
 # Convenience wrapper around CMake.
 #   make regfile   build and run only the register-file tests (same for memory, alu, multiplier, divider, decode, control, cpu, pipeline, asm)
 #   make test      run every unit's tests, then print which units failed
+#   make fuzz      compare add.s with native float on 100,000 finite pairs
 #   make probe     print what decode() returns for WORD=0x... (default 0x2237FFF1)
 #   make probe-asm run one line through the assembler, LINE='add $t2, $t0, $t1'
 #   make probe-run run a .s file on both CPUs and print the registers, FILE=prog.s
@@ -11,9 +12,9 @@
 SHELL := /bin/bash
 
 BUILD := build
-UNITS := regfile memory alu multiplier divider decode control cpu pipeline asm
+UNITS := regfile memory alu multiplier divider fpu decode control cpu pipeline asm
 
-.PHONY: all test clean configure probe probe-asm probe-run tmas tmrun $(UNITS)
+.PHONY: all test fuzz clean configure probe probe-asm probe-run tmas tmrun $(UNITS)
 
 all: test
 
@@ -25,6 +26,10 @@ $(UNITS): configure
 	@cmake --build $(BUILD) --target test_$@ > $(BUILD)/build_$@.log 2>&1 || (cat $(BUILD)/build_$@.log; exit 1)
 	@grep -A3 "warning:" $(BUILD)/build_$@.log || true
 	@./$(BUILD)/test_$@
+
+fuzz: configure
+	@cmake --build $(BUILD) --target fuzz_fpu
+	@./$(BUILD)/fuzz_fpu
 
 # Run every unit, even after one fails, then list the failures.
 test: configure

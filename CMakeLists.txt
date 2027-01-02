@@ -13,6 +13,7 @@ add_library(mipscore
     src/alu.cpp
     src/multiplier.cpp
     src/divider.cpp
+    src/fpu.cpp
     src/decode.cpp
     src/control.cpp
     src/cpu.cpp
@@ -40,6 +41,7 @@ if(MIPS_BUILD_TESTS)
     mips_unit_test(alu        src/alu.cpp)
     mips_unit_test(multiplier src/multiplier.cpp)
     mips_unit_test(divider    src/divider.cpp)
+    mips_unit_test(fpu        src/fpu.cpp)
     mips_unit_test(decode     src/decode.cpp src/regfile.cpp)   # disassemble() uses RegisterFile::name
     mips_unit_test(control    src/control.cpp)
     mips_unit_test(cpu        src/memory.cpp src/regfile.cpp src/alu.cpp src/multiplier.cpp src/divider.cpp
@@ -48,6 +50,11 @@ if(MIPS_BUILD_TESTS)
                               src/decode.cpp src/control.cpp src/cpu.cpp src/pipeline.cpp)
     mips_unit_test(asm        assembler/asm.cpp src/regfile.cpp src/decode.cpp)
     target_include_directories(test_asm PRIVATE assembler)
+
+    # Randomized floating-point addition test
+    add_executable(fuzz_fpu EXCLUDE_FROM_ALL tests/fuzz_fpu.cpp src/fpu.cpp)
+    target_include_directories(fuzz_fpu PRIVATE src)
+    target_compile_options(fuzz_fpu PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 # Debug tool: print every field decode() returns for one word. `make probe WORD=0x...`
