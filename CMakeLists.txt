@@ -50,6 +50,11 @@ if(MIPS_BUILD_TESTS)
                               src/decode.cpp src/control.cpp src/cpu.cpp src/pipeline.cpp)
     mips_unit_test(asm        assembler/asm.cpp src/regfile.cpp src/decode.cpp)
     target_include_directories(test_asm PRIVATE assembler)
+
+    # Randomized floating-point addition test
+    add_executable(fuzz_fpu EXCLUDE_FROM_ALL tests/fuzz_fpu.cpp src/fpu.cpp)
+    target_include_directories(fuzz_fpu PRIVATE src)
+    target_compile_options(fuzz_fpu PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 # Debug tool: print every field decode() returns for one word. `make probe WORD=0x...`
